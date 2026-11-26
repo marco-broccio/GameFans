@@ -152,10 +152,10 @@ function liveUpdate() {
   for (const f of st.fans) {
     setSpin(f.id, f.hasTach ? f.rpm : null, f.percent);
     $$(`[data-rpm="${CSS.escape(f.id)}"]`).forEach(e => e.textContent = f.hasTach ? fmt(f.rpm) : '—');
-    $$(`[data-pct="${CSS.escape(f.id)}"]`).forEach(e => e.textContent = f.controlled ? fmt(f.percent) + '%' : 'BIOS');
+    $$(`[data-pct="${CSS.escape(f.id)}"]`).forEach(e => e.textContent = f.controlled ? fmt(f.percent) + '%' : f.controllable ? 'BIOS' : (f.percent != null ? fmt(f.percent) + '%' : ''));
     $$(`[data-pctbar="${CSS.escape(f.id)}"]`).forEach(e => e.style.width = (f.controlled ? f.percent ?? 0 : f.hasTach ? Math.min(100, (f.rpm ?? 0) / 25) : 0) + '%');
     $$(`[data-mode="${CSS.escape(f.id)}"]`).forEach(e => {
-      const m = { bios: ['BIOS', ''], fixed: ['Fissa', 'live'], curve: ['Curva', 'live'], failsafe: ['Failsafe', 'hot'], identify: ['Identifica', 'warn'] }[f.mode] ?? [f.mode, ''];
+      const m = { bios: ['BIOS', ''], fixed: ['Fissa', 'live'], curve: ['Curva', 'live'], failsafe: ['Failsafe', 'hot'], identify: ['Identifica', 'warn'], readonly: ['Sola lettura', ''] }[f.mode] ?? [f.mode, ''];
       e.textContent = m[0]; e.className = 'badge ' + m[1];
     });
     $$(`.fan-card[data-id="${CSS.escape(f.id)}"]`).forEach(e => {
@@ -329,10 +329,11 @@ function renderFans() {
           <input type="text" value="${esc(f.name)}" data-label="${esc(f.id)}" placeholder="${esc(f.defaultName)}" style="width:100%">
           <div class="meta">${esc(f.hardware)} · ${esc(f.defaultName)} ${f.hasTach ? '' : '· <span style="color:var(--amber)">nessun segnale RPM</span>'} · ${fmt(f.min)}–${fmt(f.max)}%</div>
         </div>
-        <select data-group="${esc(f.id)}">${Object.entries(GROUPS).map(([k, v]) => `<option value="${k}" ${f.group === k ? 'selected' : ''}>Gruppo ${v}</option>`).join('')}</select>
+        ${f.controllable ? `<select data-group="${esc(f.id)}">${Object.entries(GROUPS).map(([k, v]) => `<option value="${k}" ${f.group === k ? 'selected' : ''}>Gruppo ${v}</option>`).join('')}</select>`
+          : `<span class="badge" title="Questa ventola espone la velocità ma non può essere comandata via software">Sola lettura</span>`}
         <div class="fan-live"><div class="fan-rpm num"><b data-rpm="${esc(f.id)}">—</b><span>RPM</span></div>
           <div class="pct"><div class="bar"><i data-pctbar="${esc(f.id)}"></i></div><span class="num" data-pct="${esc(f.id)}"></span></div></div>
-        <button class="btn small" data-identify="${esc(f.id)}">${ICONS.bolt}Identifica</button>
+        ${f.controllable ? `<button class="btn small" data-identify="${esc(f.id)}">${ICONS.bolt}Identifica</button>` : '<span></span>'}
         <label class="switch" title="Mostra nella dashboard"><input type="checkbox" data-hide="${esc(f.id)}" ${f.hidden ? '' : 'checked'}><span></span></label>
       </div>`).join('')}
     </div>`;
@@ -404,7 +405,11 @@ function renderEditor() {
   const ro = d.builtIn;
   const isDefault = S.settings.defaultProfileId === d.id;
   const fans = S.state?.fans ?? [];
-  const tgt = (key, title, sub, ovr) => `<div class="target ${S.target === key ? 'on' : ''} ${ovr ? 'ovr' : ''}" data-target="${esc(key)}"><b>${esc(title)}</b><small>${esc(sub)}</small></div>`;
+  const groupRpm = g => {
+    const r = fans.filter(f => f.controllable && f.group === g && f.hasTach && f.rpm != null).map(f => f.rpm);
+    return r.length ? ` · ${Math.round(r.reduce((a, b) => a + b, 0) / r.length)} RPM` : '';
+  };
+  const tgt = (key, title, sub, ovr, fanId) => `<div class="target ${S.target === key ? 'on' : ''} ${ovr ? 'ovr' : ''}" data-target="${esc(key)}"><b>${esc(title)}</b><small>${esc(sub)}${fanId ? ` · <span class="num" data-rpm="${esc(fanId)}">—</span> RPM` : ''}</small></div>`;
   const modeName = r => !r ? 'BIOS' : ({ bios: 'BIOS', fixed: `Fissa ${fmt(r.fixed)}%`, curve: 'Curva' })[r.mode];
 
   ed.innerHTML = `
@@ -415,9 +420,9 @@ function renderEditor() {
     </div>
     ${ro ? `<div class="bios-box">${ICONS.bios}<div><b>Profilo BIOS</b></div><p>GameFans non tocca le ventole: valgono le curve impostate nel BIOS (Smart Fan).<br>È il comportamento predefinito quando non giochi.</p></div>` : `
     <div class="targets">
-      ${Object.entries(GROUPS).map(([k, v]) => tgt('g:' + k, 'Gruppo ' + v, modeName(d.groups?.[k]))).join('')}
+      ${Object.entries(GROUPS).map(([k, v]) => tgt('g:' + k, 'Gruppo ' + v, modeName(d.groups?.[k]) + groupRpm(k))).join('')}
       ${fans.length ? '<div class="targets-label">Personalizza singola ventola</div>' : ''}
-      ${fans.filter(f => !f.hidden).map(f => tgt('f:' + f.id, f.name, d.fans?.[f.id] ? modeName(d.fans[f.id]) : 'eredita dal gruppo', true)).join('')}
+      ${fans.filter(f => !f.hidden && f.controllable).map(f => tgt('f:' + f.id, f.name, d.fans?.[f.id] ? modeName(d.fans[f.id]) : 'eredita', true, f.id)).join('')}
     </div>
     <div id="ruleBox"></div>`}
     <div class="editor-foot">
@@ -474,6 +479,12 @@ function renderRule() {
         <div class="curve-hint">Trascina i punti · doppio clic per aggiungere · clic destro per rimuovere</div></div>
       <div class="rule-side">
         <div class="field"><label>Sensore di temperatura</label><select id="srcSel">${sourceOptions(rule.source)}</select></div>
+        <div class="field"><label>Aggressività</label>
+          <div class="aggr">
+            <button class="btn" data-aggr="-1" title="Curva più silenziosa (−5%)">−</button>
+            <div class="aggr-meter"><i id="aggrFill"></i></div>
+            <button class="btn" data-aggr="1" title="Curva più aggressiva (+5%)">+</button>
+          </div></div>
         <div class="field"><label>Curve predefinite</label><div class="preset-row">${Object.keys(PRESETS).map(k => `<button class="btn small" data-preset="${k}">${k}</button>`).join('')}</div></div>
         <div class="stat"><small>Temperatura attuale</small><b class="num" id="nowTemp">—</b></div>
         <div class="stat"><small>Velocità risultante</small><b class="num" id="nowPct">—</b></div>
@@ -490,6 +501,17 @@ function renderRule() {
   $('#fixedRange')?.addEventListener('input', e => { rule.fixed = +e.target.value; $('#fixedVal').textContent = e.target.value + '%'; markDirty(); });
   $('#srcSel')?.addEventListener('change', e => { rule.source = e.target.value; markDirty(); updateCurveNow(); });
   $$('[data-preset]', box).forEach(b => b.addEventListener('click', () => { rule.points = PRESETS[b.dataset.preset].map(([t, p]) => ({ t, p })); markDirty(); drawCurve(); }));
+  $$('[data-aggr]', box).forEach(b => b.addEventListener('click', () => {
+    const d = +b.dataset.aggr * 5;
+    // Each point moves by 5% and stops on its own at 0% or 100%.
+    const before = rule.points.map(p => p.p).join();
+    rule.points.forEach(p => p.p = Math.max(0, Math.min(100, Math.round(p.p + d))));
+    if (rule.points.map(p => p.p).join() === before) {
+      toast('Limite raggiunto', d > 0 ? 'La curva è già al massimo' : 'La curva è già al minimo', '#ffb020', ICONS.bolt);
+      return;
+    }
+    markDirty(); drawCurve();
+  }));
   if (mode === 'curve') { drawCurve(); bindCurve(); }
 }
 
@@ -523,6 +545,8 @@ function drawCurve() {
   const svg = $('#curve'), rule = currentRule(false); if (!svg || !rule) return;
   rule.points.sort((a, b) => a.t - b.t);
   const pts = rule.points;
+  const fill = $('#aggrFill');
+  if (fill && pts.length) fill.style.width = Math.round(pts.reduce((a, p) => a + p.p, 0) / pts.length) + '%';
   let g = '';
   for (let t = 20; t <= 100; t += 10) g += `<line class="gridl" x1="${cx(t)}" x2="${cx(t)}" y1="${CV.t}" y2="${CV.h - CV.b}"/><text class="axis" x="${cx(t)}" y="${CV.h - 10}" text-anchor="middle">${t}°</text>`;
   for (let p = 0; p <= 100; p += 20) g += `<line class="gridl" x1="${CV.l}" x2="${CV.w - CV.r}" y1="${cy(p)}" y2="${cy(p)}"/><text class="axis" x="${CV.l - 8}" y="${cy(p) + 4}" text-anchor="end">${p}%</text>`;
@@ -819,10 +843,12 @@ const Mock = {
       const id = `/lpc/it8689e/0/control/${i}`, grp = this.settings.fanGroups[id] ?? (i ? 'case' : 'cpu');
       const pct = ctl ? Math.round(evalCurve(PRESETS['Bilanciata'].map(([t, p]) => ({ t, p })), cpuT)) : null;
       return { id, name: this.settings.fanLabels[id] ?? (i ? 'Sistema ' + i : 'CPU Fan'), defaultName: n, hardware: 'ITE IT8689E', group: grp, hidden: this.settings.hiddenFans.includes(id),
-        rpm: i === 0 ? (ctl ? pct * 22 : 1100 + Math.random() * 40) : i < 3 ? (ctl ? pct * 15 : 800) : 0, percent: pct, controlled: ctl, hasTach: i < 3, min: 0, max: 100, mode: ctl ? 'curve' : 'bios' };
+        rpm: i === 0 ? (ctl ? pct * 22 : 1100 + Math.random() * 40) : i < 3 ? (ctl ? pct * 15 : 800) : 0, percent: pct, controlled: ctl, hasTach: i < 3, controllable: true, min: 0, max: 100, mode: ctl ? 'curve' : 'bios' };
     });
+    fans.push({ id: '/lpc/it8689e/0/fan/6', name: 'Pompa AIO', defaultName: 'Fan #7', hardware: 'ITE IT8689E', group: 'case', hidden: false,
+      rpm: 2650 + Math.random() * 30, percent: null, controlled: false, hasTach: true, controllable: false, min: 0, max: 100, mode: 'readonly' });
     fans.push(...[1, 2].map(i => ({ id: `/gpu-nvidia/0/control/${i}`, name: 'GPU Ventola ' + i, defaultName: 'GPU Fan ' + i, hardware: 'NVIDIA GeForce RTX 5070 Ti', group: 'gpu', hidden: false,
-      rpm: g ? 1450 : 0, percent: ctl ? 45 : null, controlled: ctl, hasTach: true, min: 30, max: 100, mode: ctl ? 'curve' : 'bios' })));
+      rpm: g ? 1450 : 0, percent: ctl ? 45 : null, controlled: ctl, hasTach: true, controllable: true, min: 30, max: 100, mode: ctl ? 'curve' : 'bios' })));
     onMessage({ type: 'state', data: {
       hardwareOk: true, error: null, motherboard: 'Gigabyte B650 EAGLE', cpuName: 'AMD Ryzen 7 9850X3D', cpuTemp: cpuT, cpuLoad: g ? 55 : 6, cpuPower: g ? 88 : 32,
       gpuName: 'NVIDIA GeForce RTX 5070 Ti', gpuTemp: gpuT, gpuHotspot: gpuT + 9, gpuLoad: g ? 96 : 3, gpuPower: g ? 270 : 22, fans,

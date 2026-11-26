@@ -1,9 +1,7 @@
 ## Novità
 
-- Controllo di ventole CPU, case (Super I/O ITE/Nuvoton) e GPU NVIDIA/AMD
-- Profili con curve temperatura → velocità modificabili trascinando i punti
-- Rilevamento automatico dei giochi: il profilo del gioco si attiva all'avvio e torna al BIOS all'uscita
-- Importazione giochi da Steam, dai processi aperti o da file .exe
-- Protezione termica: ventole al 100% oltre le soglie critiche
-- Avvio con Windows senza richiesta UAC, icona nell'area di notifica
-- Aggiornamenti automatici da GitHub Releases
+- **Intel Arc**: lettura RPM e controllo delle ventole tramite la libreria del driver Intel (IGCL)
+- **Ventole in sola lettura**: le ventole che segnalano la velocità ma non sono comandabili ora compaiono con il loro RPM
+- **RPM ovunque**: velocità mostrata anche nell'editor dei profili (per gruppo e per singola ventola) e sempre visibile nella pagina Ventole
+- **Aggressività curva**: pulsanti − e + nell'editor per abbassare o alzare tutta la curva del 5% alla volta
+- Le GPU in modalità zero-RPM mostrano 0 RPM invece di "nessun segnale"

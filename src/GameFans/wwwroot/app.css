@@ -320,6 +320,10 @@ input[type=range]::-webkit-slider-thumb {
 .bios-box { padding: 40px 30px; text-align: center; color: var(--muted); background: rgba(0, 0, 0, .2); border: 1px dashed var(--line-2); border-radius: 14px; }
 .bios-box svg { width: 48px; height: 48px; fill: var(--dim); margin-bottom: 10px; }
 .editor-foot { display: flex; justify-content: space-between; gap: 10px; margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.aggr { display: flex; align-items: center; gap: 10px; }
+.aggr .btn { width: 40px; height: 36px; justify-content: center; padding: 0; font-size: 20px; font-weight: 600; }
+.aggr-meter { flex: 1; height: 8px; border-radius: 8px; background: rgba(255, 255, 255, .08); overflow: hidden; }
+.aggr-meter i { display: block; height: 100%; width: 0; border-radius: 8px; background: linear-gradient(90deg, var(--green), var(--amber), var(--red)); background-size: 220px 100%; transition: width .35s var(--ease); }
 .preset-row { display: flex; gap: 6px; flex-wrap: wrap; }
 
 /* ---------- games ---------- */
@@ -383,6 +387,5 @@ input[type=range]::-webkit-slider-thumb {
   .dash-grid { grid-template-columns: 1fr 1fr; }
   .chart-card { grid-column: 1 / -1; }
   .rule-grid { grid-template-columns: 1fr; }
-  .fan-row { grid-template-columns: 48px 1fr 130px auto; }
-  .fan-row .fan-live { display: none; }
+  .fan-row { grid-template-columns: 48px minmax(140px, 1fr) 120px 130px auto auto; gap: 12px; }
 }

@@ -2,47 +2,127 @@ using LibreHardwareMonitor.Hardware;
 
 namespace GameFans.Core;
 
-/// <summary>One controllable fan header / GPU fan.</summary>
-public sealed class FanChannel
+/// <summary>A fan the app can show and (if <see cref="CanControl"/>) drive.</summary>
+public abstract class FanChannel
 {
-    public required string Id { get; init; }
-    public required string DefaultName { get; init; }
-    public required string HardwareName { get; init; }
-    public required HardwareType HardwareType { get; init; }
-    public required ISensor Control { get; init; }
-    public ISensor? Rpm { get; init; }
-    public int Index { get; init; }
+    public abstract string Id { get; }
+    public abstract string DefaultName { get; }
+    public abstract string HardwareName { get; }
+    public abstract int Index { get; }
+    public abstract bool IsGpu { get; }
+    public virtual bool CanControl => true;
+    public virtual double Min => 0;
+    public virtual double Max => 100;
+    public abstract double? Rpm { get; }
+    /// <summary>True when the fan reports a usable speed signal (0 RPM included for GPU zero-fan mode).</summary>
+    public abstract bool HasTach { get; }
+    /// <summary>Duty cycle reported by the hardware when we are not driving it.</summary>
+    public virtual double? ReportedPercent => null;
 
     public bool Controlled { get; private set; }
     public double? Applied { get; private set; }
 
-    public bool IsGpu => HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel;
     public string DefaultGroup => IsGpu ? "gpu" : Index == 0 ? "cpu" : "case";
-    public double Min => Control.Control?.MinSoftwareValue ?? 0;
-    public double Max => Control.Control?.MaxSoftwareValue ?? 100;
+
+    public virtual void Update() { }
 
     public void Set(double pct)
     {
-        if (Control.Control == null) return;
+        if (!CanControl) return;
         var v = Math.Clamp(pct, Min, Max);
         if (Controlled && Applied.HasValue && Math.Abs(Applied.Value - v) < 0.5) return;
-        Control.Control.SetSoftware((float)v);
-        Controlled = true;
-        Applied = v;
+        if (Write(v))
+        {
+            Controlled = true;
+            Applied = v;
+        }
     }
 
     public void Release()
     {
         if (!Controlled) return;
-        try { Control.Control?.SetDefault(); } catch (Exception ex) { Log.Write($"SetDefault {Id}: {ex.Message}"); }
+        try { WriteDefault(); } catch (Exception ex) { Log.Write($"Ripristino {Id}: {ex.Message}"); }
         Controlled = false;
         Applied = null;
     }
+
+    protected abstract bool Write(double pct);
+    protected abstract void WriteDefault();
+}
+
+/// <summary>Fan header or GPU fan controlled through LibreHardwareMonitor.</summary>
+public sealed class LhmFanChannel : FanChannel
+{
+    private readonly ISensor _control;
+    private readonly ISensor? _rpm;
+    private bool _seenSpin;
+
+    public LhmFanChannel(ISensor control, ISensor? rpm, int index)
+    {
+        _control = control;
+        _rpm = rpm;
+        Index = index;
+    }
+
+    public override string Id => _control.Identifier.ToString();
+    public override string DefaultName => _control.Name;
+    public override string HardwareName => _control.Hardware.Name;
+    public override int Index { get; }
+    public override bool IsGpu => _control.Hardware.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel;
+    public override double Min => _control.Control?.MinSoftwareValue ?? 0;
+    public override double Max => _control.Control?.MaxSoftwareValue ?? 100;
+    public override double? Rpm => _rpm?.Value is float v && !float.IsNaN(v) ? Math.Round(v) : null;
+    public override bool HasTach => _rpm != null && (IsGpu || _seenSpin);
+    public override double? ReportedPercent => _control.Value is float v && !float.IsNaN(v) ? Math.Round(v, 1) : null;
+
+    public override void Update()
+    {
+        if (Rpm > 0) _seenSpin = true;
+    }
+
+    protected override bool Write(double pct)
+    {
+        if (_control.Control == null) return false;
+        _control.Control.SetSoftware((float)pct);
+        return true;
+    }
+
+    protected override void WriteDefault() => _control.Control?.SetDefault();
+}
+
+/// <summary>Fan with a speed sensor but no software control: shown read-only.</summary>
+public sealed class MonitorFanChannel : FanChannel
+{
+    private readonly ISensor _rpm;
+    private bool _seenSpin;
+
+    public MonitorFanChannel(ISensor rpm, int index)
+    {
+        _rpm = rpm;
+        Index = index;
+    }
+
+    public override string Id => _rpm.Identifier.ToString();
+    public override string DefaultName => _rpm.Name;
+    public override string HardwareName => _rpm.Hardware.Name;
+    public override int Index { get; }
+    public override bool IsGpu => _rpm.Hardware.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel;
+    public override bool CanControl => false;
+    public override double? Rpm => _rpm.Value is float v && !float.IsNaN(v) ? Math.Round(v) : null;
+    public override bool HasTach => IsGpu || _seenSpin;
+
+    public override void Update()
+    {
+        if (Rpm > 0) _seenSpin = true;
+    }
+
+    protected override bool Write(double pct) => false;
+    protected override void WriteDefault() { }
 }
 
 public sealed record TempSensor(string Id, string Name, string Hardware, string Kind, double? Value);
 
-/// <summary>Wraps LibreHardwareMonitor. Not thread safe: use only from the engine thread.</summary>
+/// <summary>Wraps LibreHardwareMonitor and IGCL. Not thread safe: use only from the engine thread.</summary>
 public sealed class HardwareService : IDisposable
 {
     private readonly Computer _pc = new()
@@ -53,6 +133,7 @@ public sealed class HardwareService : IDisposable
         IsControllerEnabled = true,
         IsStorageEnabled = true,
     };
+    private readonly IntelArcFans _arc = new();
 
     public List<FanChannel> Fans { get; } = new();
     public List<ISensor> Temperatures { get; } = new();
@@ -72,7 +153,7 @@ public sealed class HardwareService : IDisposable
     {
         _pc.Open();
         Opened = true;
-        Update();
+        UpdateSensors();
         Discover();
     }
 
@@ -85,23 +166,37 @@ public sealed class HardwareService : IDisposable
         }
     }
 
-    public void Update()
+    private void UpdateSensors()
     {
         foreach (var h in All(_pc.Hardware)) h.Update();
     }
+
+    public void Update()
+    {
+        UpdateSensors();
+        foreach (var f in Fans) f.Update();
+    }
+
+    private static bool IsDiscreteGpu(IHardware h) =>
+        h.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd
+        || (h.HardwareType == HardwareType.GpuIntel && h.Name.Contains("Arc", StringComparison.OrdinalIgnoreCase));
 
     private void Discover()
     {
         Fans.Clear();
         Temperatures.Clear();
+        var pairedRpm = new HashSet<string>();
+        var rpmOnly = new List<ISensor>();
+
+        // Prefer a discrete GPU for the dashboard; fall back to whatever GPU exists.
+        var gpus = All(_pc.Hardware).Where(h => h.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd or HardwareType.GpuIntel).ToList();
+        var mainGpu = gpus.FirstOrDefault(IsDiscreteGpu) ?? gpus.FirstOrDefault();
+        if (mainGpu != null) GpuName = mainGpu.Name;
+
         foreach (var h in All(_pc.Hardware))
         {
-            switch (h.HardwareType)
-            {
-                case HardwareType.Motherboard: MotherboardName = h.Name; break;
-                case HardwareType.Cpu: CpuName = h.Name; break;
-                case HardwareType.GpuNvidia or HardwareType.GpuAmd: GpuName = h.Name; break;
-            }
+            if (h.HardwareType == HardwareType.Motherboard) MotherboardName = h.Name;
+            if (h.HardwareType == HardwareType.Cpu) CpuName = h.Name;
 
             foreach (var s in h.Sensors)
             {
@@ -113,16 +208,12 @@ public sealed class HardwareService : IDisposable
                     var idx = int.TryParse(idStr[(idStr.LastIndexOf('/') + 1)..], out var i) ? i : Fans.Count;
                     var rpmId = idStr.Replace("/control/", "/fan/");
                     var rpm = h.Sensors.FirstOrDefault(x => x.SensorType == SensorType.Fan && x.Identifier.ToString() == rpmId);
-                    Fans.Add(new FanChannel
-                    {
-                        Id = idStr,
-                        DefaultName = s.Name,
-                        HardwareName = h.Name,
-                        HardwareType = h.HardwareType,
-                        Control = s,
-                        Rpm = rpm,
-                        Index = idx,
-                    });
+                    if (rpm != null) pairedRpm.Add(rpmId);
+                    Fans.Add(new LhmFanChannel(s, rpm, idx));
+                }
+                else if (s.SensorType == SensorType.Fan)
+                {
+                    rpmOnly.Add(s);
                 }
             }
 
@@ -134,18 +225,44 @@ public sealed class HardwareService : IDisposable
                 CpuLoad ??= h.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Load && s.Name == "CPU Total");
                 CpuPower ??= h.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Power && s.Name.Contains("Package"));
             }
-            if (h.HardwareType is HardwareType.GpuNvidia or HardwareType.GpuAmd)
-            {
-                GpuTemp ??= h.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Temperature && s.Name == "GPU Core")
-                          ?? h.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Temperature);
-                GpuHotspot ??= h.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Temperature && s.Name.Contains("Hot Spot"));
-                GpuLoad ??= h.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Load && s.Name == "GPU Core");
-                GpuPower ??= h.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Power && s.Name.Contains("Package"));
-            }
         }
-        // Motherboard headers first, then GPU.
-        Fans.Sort((a, b) => a.IsGpu != b.IsGpu ? (a.IsGpu ? 1 : -1) : string.CompareOrdinal(a.Id, b.Id));
-        Log.Write($"Hardware: {MotherboardName} | {CpuName} | {GpuName} | {Fans.Count} canali ventola");
+
+        if (mainGpu != null)
+        {
+            var ss = mainGpu.Sensors;
+            GpuTemp = ss.FirstOrDefault(s => s.SensorType == SensorType.Temperature && s.Name == "GPU Core")
+                      ?? ss.FirstOrDefault(s => s.SensorType == SensorType.Temperature && !IsJunkTemp(s));
+            GpuHotspot = ss.FirstOrDefault(s => s.SensorType == SensorType.Temperature && s.Name.Contains("Hot Spot"));
+            GpuLoad = ss.FirstOrDefault(s => s.SensorType == SensorType.Load && (s.Name == "GPU Core" || s.Name.Contains("3D")))
+                      ?? ss.FirstOrDefault(s => s.SensorType == SensorType.Load);
+            GpuPower = ss.FirstOrDefault(s => s.SensorType == SensorType.Power && (s.Name.Contains("Package") || s.Name.Contains("Total")))
+                       ?? ss.FirstOrDefault(s => s.SensorType == SensorType.Power);
+        }
+
+        // Intel Arc: control through IGCL (LibreHardwareMonitor only reads them).
+        var arcGpu = gpus.FirstOrDefault(g => g.HardwareType == HardwareType.GpuIntel && g.Name.Contains("Arc", StringComparison.OrdinalIgnoreCase));
+        _arc.Open(arcGpu?.Name ?? "Intel Arc");
+        Fans.AddRange(_arc.Fans);
+        var arcFound = _arc.Fans.Count > 0;
+
+        // Every remaining speed sensor is shown read-only.
+        foreach (var s in rpmOnly)
+        {
+            if (pairedRpm.Contains(s.Identifier.ToString())) continue;
+            if (arcFound && s.Hardware.HardwareType == HardwareType.GpuIntel) continue;
+            var id = s.Identifier.ToString();
+            var idx = int.TryParse(id[(id.LastIndexOf('/') + 1)..], out var i) ? i : 99;
+            Fans.Add(new MonitorFanChannel(s, idx));
+        }
+
+        foreach (var f in Fans) f.Update();
+        // Controllable first; then motherboard before GPU.
+        Fans.Sort((a, b) =>
+            a.CanControl != b.CanControl ? (a.CanControl ? -1 : 1)
+            : a.IsGpu != b.IsGpu ? (a.IsGpu ? 1 : -1)
+            : string.CompareOrdinal(a.Id, b.Id));
+
+        Log.Write($"Hardware: {MotherboardName} | {CpuName} | {GpuName} | {Fans.Count(f => f.CanControl)} ventole comandabili, {Fans.Count(f => !f.CanControl)} in sola lettura");
     }
 
     private static bool IsJunkTemp(ISensor s) =>
@@ -170,6 +287,7 @@ public sealed class HardwareService : IDisposable
     {
         if (!Opened) return;
         ReleaseAll();
+        _arc.Dispose();
         try { _pc.Close(); } catch { }
         Opened = false;
     }

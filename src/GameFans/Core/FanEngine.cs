@@ -4,7 +4,7 @@ namespace GameFans.Core;
 
 public sealed record FanState(
     string Id, string Name, string DefaultName, string Hardware, string Group, bool Hidden,
-    double? Rpm, double? Percent, bool Controlled, bool HasTach, double Min, double Max, string Mode);
+    double? Rpm, double? Percent, bool Controlled, bool HasTach, bool Controllable, double Min, double Max, string Mode);
 
 public sealed record ActiveInfo(string ProfileId, string ProfileName, string Color, string Reason, string? Game, string? GameExe);
 
@@ -188,6 +188,14 @@ public sealed class FanEngine : IDisposable
             foreach (var f in _hw.Fans)
             {
                 var group = GroupOf(f);
+                if (!f.CanControl)
+                {
+                    fanStates.Add(new FanState(
+                        f.Id, s.FanLabels.GetValueOrDefault(f.Id) ?? DefaultLabel(f), f.DefaultName, f.HardwareName, group,
+                        s.HiddenFans.Contains(f.Id), f.Rpm, f.ReportedPercent, false, f.HasTach, false, f.Min, f.Max, "readonly"));
+                    continue;
+                }
+
                 var rule = profile.Fans.GetValueOrDefault(f.Id) ?? profile.Groups.GetValueOrDefault(group);
                 double? target = null;
                 var mode = rule?.Mode ?? FanMode.Bios;
@@ -222,14 +230,12 @@ public sealed class FanEngine : IDisposable
                 }
                 catch (Exception ex) { Log.Write($"Controllo {f.Id} fallito: {ex.Message}"); }
 
-                var ctlVal = f.Control.Value;
                 fanStates.Add(new FanState(
                     f.Id,
                     s.FanLabels.GetValueOrDefault(f.Id) ?? DefaultLabel(f),
                     f.DefaultName, f.HardwareName, group, s.HiddenFans.Contains(f.Id),
-                    f.Rpm?.Value is float r ? Math.Round(r) : null,
-                    f.Applied ?? (ctlVal is float cv && !float.IsNaN(cv) ? Math.Round(cv, 1) : null),
-                    f.Controlled, f.Rpm != null && (f.Rpm.Value ?? 0) > 0,
+                    f.Rpm, f.Applied ?? f.ReportedPercent,
+                    f.Controlled, f.HasTach, true,
                     f.Min, f.Max,
                     failsafe ? "failsafe" : _identifyId == f.Id ? "identify" : mode.ToString().ToLowerInvariant()));
             }
@@ -260,6 +266,7 @@ public sealed class FanEngine : IDisposable
     private static string DefaultLabel(FanChannel f)
     {
         if (f.IsGpu) return f.DefaultName.Replace("GPU Fan", "GPU Ventola");
+        if (!f.CanControl) return f.DefaultName;
         return f.Index == 0 ? "CPU Fan" : $"Sistema {f.Index}";
     }
 
