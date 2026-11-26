@@ -141,8 +141,13 @@ function onSettings(data) {
   S.settings = data.settings;
   S.icons = data.icons || {};
   if (!S.selProfile || !profileById(S.selProfile)) S.selProfile = S.settings.profiles[1]?.id ?? 'bios';
-  if (!S.dirty) S.draft = clone(profileById(S.selProfile));
-  if (S.page === 'profiles') renderProfiles(true);
+  const replaced = !S.dirty;
+  if (replaced) S.draft = clone(profileById(S.selProfile));
+  if (S.page === 'profiles') {
+    renderProfiles(true);
+    // The editor's controls must point at the new draft, otherwise they edit a stale copy.
+    if (replaced) renderEditor();
+  }
   else render();
 }
 
@@ -498,10 +503,12 @@ function renderRule() {
     else currentRule(true).mode = m;
     markDirty(); renderEditor();
   }));
-  $('#fixedRange')?.addEventListener('input', e => { rule.fixed = +e.target.value; $('#fixedVal').textContent = e.target.value + '%'; markDirty(); });
-  $('#srcSel')?.addEventListener('change', e => { rule.source = e.target.value; markDirty(); updateCurveNow(); });
-  $$('[data-preset]', box).forEach(b => b.addEventListener('click', () => { rule.points = PRESETS[b.dataset.preset].map(([t, p]) => ({ t, p })); markDirty(); drawCurve(); }));
+  // Always resolve the rule at event time: the draft can be replaced after a save.
+  $('#fixedRange')?.addEventListener('input', e => { currentRule(true).fixed = +e.target.value; $('#fixedVal').textContent = e.target.value + '%'; markDirty(); });
+  $('#srcSel')?.addEventListener('change', e => { currentRule(true).source = e.target.value; markDirty(); updateCurveNow(); });
+  $$('[data-preset]', box).forEach(b => b.addEventListener('click', () => { currentRule(true).points = PRESETS[b.dataset.preset].map(([t, p]) => ({ t, p })); markDirty(); drawCurve(); }));
   $$('[data-aggr]', box).forEach(b => b.addEventListener('click', () => {
+    const rule = currentRule(true);
     const d = +b.dataset.aggr * 5;
     // Each point moves by 5% and stops on its own at 0% or 100%.
     const before = rule.points.map(p => p.p).join();
