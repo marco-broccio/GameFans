@@ -53,9 +53,14 @@ public sealed class Updater
 
     public bool HasPending => _pending != null;
 
-    public void ApplyAndRestart()
+    public string? PendingVersion => _pending?.TargetFullRelease.Version.ToString();
+
+    public void ApplyAndRestart(bool startInTray)
     {
-        if (_pending != null) _mgr.ApplyUpdatesAndRestart(_pending.TargetFullRelease, new[] { "--updated" });
+        if (_pending == null) return;
+        Log.Write($"Installazione aggiornamento {PendingVersion} con riavvio");
+        var args = startInTray ? new[] { "--updated", "--tray" } : new[] { "--updated" };
+        _mgr.ApplyUpdatesAndRestart(_pending.TargetFullRelease, args);
     }
 
     /// <summary>Install the pending update silently once the app exits.</summary>

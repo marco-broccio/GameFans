@@ -778,7 +778,7 @@ function renderUpdate() {
   const u = S.update; if (!u) return;
   const chip = $('#updateChip');
   chip.classList.toggle('hidden', u.state !== 'ready');
-  chip.innerHTML = `⬆ Versione ${esc(u.available)} pronta<br><small>Clicca per riavviare</small>`;
+  chip.innerHTML = `⬆ Versione ${esc(u.available)} pronta<br><small>${S.settings?.autoUpdate ? 'Si installa da sola · clicca per farlo ora' : 'Clicca per installare'}</small>`;
   chip.onclick = () => api.send('applyUpdate');
 
   const card = $('#updCard'); if (!card) return;
@@ -786,13 +786,15 @@ function renderUpdate() {
   const txt = {
     dev: 'Versione di sviluppo: gli aggiornamenti funzionano solo dopo l\'installazione da GitHub Releases.',
     idle: 'Pronto a controllare.', checking: 'Controllo in corso…', uptodate: 'Stai usando l\'ultima versione.',
-    downloading: `Download della versione ${esc(u.available)}…`, ready: `Versione ${esc(u.available)} scaricata.`, error: 'Errore: ' + esc(u.error),
+    downloading: `Download della versione ${esc(u.available)}…`,
+    ready: s?.autoUpdate ? `Versione ${esc(u.available)} pronta: si installa da sola appena non stai giocando e la finestra non è in primo piano.` : `Versione ${esc(u.available)} scaricata.`,
+    error: 'Errore: ' + esc(u.error),
   }[u.state];
   card.innerHTML = `<h3>Aggiornamenti</h3>
     <div class="set-row"><div>Versione installata <b class="num">${esc(u.current)}</b><small>${txt}</small></div>
       ${u.state === 'ready' ? '<button class="btn primary" id="updApply">Riavvia e aggiorna</button>' : `<button class="btn" id="updCheck" ${u.state === 'dev' || u.state === 'checking' || u.state === 'downloading' ? 'disabled' : ''}>Controlla ora</button>`}</div>
     ${u.state === 'downloading' ? `<div class="progress"><i style="width:${u.progress}%"></i></div>` : ''}
-    <div class="set-row"><div>Aggiornamenti automatici<small>Scarica in background e installa alla chiusura</small></div><label class="switch"><input type="checkbox" id="autoUpd" ${s?.autoUpdate ? 'checked' : ''}><span></span></label></div>`;
+    <div class="set-row"><div>Aggiornamenti automatici<small>Scarica e installa da solo con un riavvio di pochi secondi, mai durante un gioco</small></div><label class="switch"><input type="checkbox" id="autoUpd" ${s?.autoUpdate ? 'checked' : ''}><span></span></label></div>`;
   $('#updApply')?.addEventListener('click', () => api.send('applyUpdate'));
   $('#updCheck')?.addEventListener('click', () => api.send('checkUpdate'));
   $('#autoUpd')?.addEventListener('change', e => api.send('setOptions', { options: { autoUpdate: e.target.checked } }));

@@ -41,7 +41,7 @@ internal static class Program
         Application.ThreadException += (_, e) => Log.Write("UI error: " + e.Exception);
 
         ApplicationConfiguration.Initialize();
-        var form = new MainForm(startHidden: args.Contains("--tray"));
+        var form = new MainForm(startHidden: args.Contains("--tray"), justUpdated: args.Contains("--updated"));
 
         using var showEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowEventName);
         var listener = new Thread(() =>

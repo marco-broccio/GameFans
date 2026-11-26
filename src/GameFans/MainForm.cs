@@ -15,12 +15,14 @@ public sealed class MainForm : Form
     private readonly SettingsStore _store;
     private readonly FanEngine _engine;
     private readonly Updater _updater = new();
-    private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 6 * 60 * 60 * 1000 };
+    private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 2 * 60 * 60 * 1000 };
+    private readonly System.Windows.Forms.Timer _autoApplyTimer = new() { Interval = 30 * 1000 };
     private bool _webReady;
     private bool _exiting;
     private readonly bool _startHidden;
+    private volatile ActiveInfo? _lastActive;
 
-    public MainForm(bool startHidden)
+    public MainForm(bool startHidden, bool justUpdated = false)
     {
         _startHidden = startHidden;
         Text = "GameFans";
@@ -39,8 +41,7 @@ public sealed class MainForm : Form
         _updater.Changed += s => Ui(() =>
         {
             Send("update", s);
-            if (s.State == "ready" && _store.Current.Notifications)
-                _tray.ShowBalloonTip(4000, "GameFans", $"Aggiornamento {s.Available} pronto: verrà installato alla chiusura.", ToolTipIcon.Info);
+            if (s.State == "ready") TryAutoApply();
         });
 
         SetupTray();
@@ -57,6 +58,40 @@ public sealed class MainForm : Form
             if (_store.Current.AutoUpdate) await _updater.CheckAndDownloadAsync();
         };
         firstCheck.Start();
+
+        _autoApplyTimer.Tick += (_, _) => TryAutoApply();
+        _autoApplyTimer.Start();
+
+        if (justUpdated && _store.Current.Notifications)
+        {
+            var hello = new System.Windows.Forms.Timer { Interval = 3000 };
+            hello.Tick += (_, _) =>
+            {
+                hello.Stop();
+                hello.Dispose();
+                _tray.ShowBalloonTip(4000, "GameFans aggiornato", $"Ora stai usando la versione {_updater.CurrentVersion}.", ToolTipIcon.Info);
+            };
+            hello.Start();
+        }
+    }
+
+    /// <summary>
+    /// Installs a downloaded update by itself, but only when a short restart can't hurt:
+    /// no game running, no thermal emergency and the user isn't working in the window.
+    /// </summary>
+    private void TryAutoApply()
+    {
+        if (_exiting || !_updater.HasPending || !_store.Current.AutoUpdate) return;
+        var a = _lastActive;
+        if (a == null || a.Reason is "game" or "failsafe") return;
+        var userInWindow = Visible && WindowState != FormWindowState.Minimized && ActiveForm == this;
+        if (userInWindow) return;
+
+        Log.Write($"Aggiornamento automatico a {_updater.PendingVersion}");
+        _exiting = true;
+        var toTray = !Visible || WindowState == FormWindowState.Minimized;
+        Shutdown(applyUpdateNow: true, restartInTray: toTray);
+        Application.Exit();
     }
 
     private static Icon LoadIcon()
@@ -313,6 +348,7 @@ public sealed class MainForm : Form
 
     private void OnActiveChanged(ActiveInfo a, bool byGame)
     {
+        _lastActive = a;
         Ui(() =>
         {
             _tray.Text = Trunc($"GameFans · {a.ProfileName}" + (a.Game != null ? $" ({a.Game})" : ""), 63);
@@ -397,7 +433,7 @@ public sealed class MainForm : Form
     }
 
     private bool _shutdown;
-    private void Shutdown(bool applyUpdateNow)
+    private void Shutdown(bool applyUpdateNow, bool restartInTray = false)
     {
         if (_shutdown) return;
         _shutdown = true;
@@ -405,7 +441,7 @@ public sealed class MainForm : Form
         _engine.Dispose(); // releases every fan back to BIOS control
         if (_updater.HasPending)
         {
-            if (applyUpdateNow) _updater.ApplyAndRestart();
+            if (applyUpdateNow) _updater.ApplyAndRestart(restartInTray);
             else if (_store.Current.AutoUpdate) _updater.ApplyOnExit();
         }
     }
@@ -417,6 +453,7 @@ public sealed class MainForm : Form
             _tray.Dispose();
             _trayMenu.Dispose();
             _updateTimer.Dispose();
+            _autoApplyTimer.Dispose();
         }
         base.Dispose(disposing);
     }
