@@ -1,4 +1,4 @@
-name: Release
+﻿name: Release
 
 # Pubblica una nuova versione: crea e pusha un tag (es. `git tag v0.2.0 && git push origin v0.2.0`)
 # oppure avvia il workflow a mano da GitHub > Actions > Release > Run workflow.
@@ -24,11 +24,11 @@ jobs:
     env:
       VPK_VERSION: 1.2.161
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 8.0.x
 
