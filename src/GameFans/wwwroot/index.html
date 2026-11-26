@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GameFans</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <div class="aurora"><span></span><span></span><span></span></div>
+  <div class="grid-overlay"></div>
+
+  <aside class="sidebar">
+    <div class="brand">
+      <img src="logo.png" alt="" class="brand-logo" id="brandLogo">
+      <div>
+        <div class="brand-name">Game<b>Fans</b></div>
+        <div class="brand-sub" id="mbName">—</div>
+      </div>
+    </div>
+    <nav id="nav">
+      <a data-page="dashboard" class="active"><svg viewBox="0 0 24 24"><path d="M4 13h6V4H4zm0 7h6v-5H4zm10 0h6v-9h-6zm0-16v5h6V4z"/></svg>Dashboard</a>
+      <a data-page="fans"><svg viewBox="0 0 24 24"><path d="M12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2m.5-9C17 2 17.1 5.6 14.7 6.8c-1 .5-1.4 1.4-1.6 2.3.5.2.9.5 1.2.9 3.7-2 7.7-1.2 7.7 2.5 0 4.5-3.6 4.6-4.8 2.2-.5-1-1.4-1.4-2.3-1.6-.2.5-.5.9-.9 1.2 2 3.7 1.2 7.7-2.5 7.7-4.5 0-4.6-3.6-2.2-4.8 1-.5 1.4-1.4 1.6-2.3-.5-.2-.9-.5-1.2-.9-3.7 2-7.7 1.2-7.7-2.5 0-4.5 3.6-4.6 4.8-2.2.5 1 1.4 1.4 2.3 1.6.2-.5.5-.9.9-1.2-2-3.7-1.2-7.7 2.5-7.7"/></svg>Ventole</a>
+      <a data-page="profiles"><svg viewBox="0 0 24 24"><path d="M3 17v2h6v-2zM3 5v2h10V5zm10 16v-2h8v-2h-8v-2h-2v6zM7 9v2H3v2h4v2h2V9zm14 4v-2H11v2zm-6-4h2V7h4V5h-4V3h-2z"/></svg>Profili</a>
+      <a data-page="games"><svg viewBox="0 0 24 24"><path d="M21.6 15.4 20 8.6A3.5 3.5 0 0 0 16.6 6H7.4A3.5 3.5 0 0 0 4 8.6l-1.6 6.8A2.5 2.5 0 0 0 6.6 18l2.5-3h5.8l2.5 3a2.5 2.5 0 0 0 4.2-2.6M10 11H8v2H7v-2H5v-1h2V8h1v2h2zm4.5 1a1 1 0 1 1 0-2 1 1 0 0 1 0 2m2-2a1 1 0 1 1 0-2 1 1 0 0 1 0 2"/></svg>Giochi</a>
+      <a data-page="settings"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.3 7.3 0 0 0-1.7-1L15 3h-4l-.4 2.9a7.3 7.3 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1c.5.4 1.1.7 1.7 1L11 21h4l.4-2.9c.6-.3 1.2-.6 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7"/></svg>Impostazioni</a>
+    </nav>
+    <div class="side-bottom">
+      <div class="active-pill" id="activePill">
+        <span class="dot"></span>
+        <div><small id="activeReason">Avvio…</small><b id="activeName">—</b></div>
+      </div>
+      <div class="update-chip hidden" id="updateChip"></div>
+      <div class="version" id="version">v—</div>
+    </div>
+  </aside>
+
+  <main id="main">
+    <section class="page active" id="page-dashboard"></section>
+    <section class="page" id="page-fans"></section>
+    <section class="page" id="page-profiles"></section>
+    <section class="page" id="page-games"></section>
+    <section class="page" id="page-settings"></section>
+  </main>
+
+  <div class="toasts" id="toasts"></div>
+  <div class="modal-back hidden" id="modal"><div class="modal glass" id="modalBody"></div></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

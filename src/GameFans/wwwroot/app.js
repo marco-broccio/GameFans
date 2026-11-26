@@ -1,0 +1,855 @@
+'use strict';
+/* GameFans UI — talks to the C# host through WebView2 messages. */
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const clone = o => JSON.parse(JSON.stringify(o));
+const fmt = (v, d = 0) => v == null ? '—' : Number(v).toFixed(d);
+
+const S = {
+  state: null, settings: null, icons: {}, update: null, app: null,
+  page: 'dashboard',
+  history: { cpu: [], gpu: [] },
+  selProfile: null, draft: null, dirty: false, target: 'g:cpu',
+};
+
+const GROUPS = { cpu: 'CPU', case: 'Case', gpu: 'GPU' };
+const COLORS = ['#00e5ff', '#ff2e88', '#8b5cff', '#3ddc97', '#ffb020', '#ff4d5e', '#5ab8ff', '#8a94a6'];
+const PRESETS = {
+  'Silenziosa': [[40, 25], [60, 35], [75, 55], [85, 85], [92, 100]],
+  'Bilanciata': [[40, 35], [60, 50], [72, 70], [82, 90], [90, 100]],
+  'Aggressiva': [[35, 50], [55, 70], [68, 90], [76, 100]],
+  'Lineare': [[30, 30], [90, 100]],
+};
+const ICONS = {
+  game: '<svg viewBox="0 0 24 24"><path d="M21.6 15.4 20 8.6A3.5 3.5 0 0 0 16.6 6H7.4A3.5 3.5 0 0 0 4 8.6l-1.6 6.8A2.5 2.5 0 0 0 6.6 18l2.5-3h5.8l2.5 3a2.5 2.5 0 0 0 4.2-2.6M10 11H8v2H7v-2H5v-1h2V8h1v2h2zm4.5 1a1 1 0 1 1 0-2 1 1 0 0 1 0 2m2-2a1 1 0 1 1 0-2 1 1 0 0 1 0 2"/></svg>',
+  desk: '<svg viewBox="0 0 24 24"><path d="M21 2H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h7l-2 3v1h8v-1l-2-3h7a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2m0 12H3V4h18z"/></svg>',
+  chip: '<svg viewBox="0 0 24 24"><path d="M9 3v2H7a2 2 0 0 0-2 2v2H3v2h2v2H3v2h2v2a2 2 0 0 0 2 2h2v2h2v-2h2v2h2v-2h2a2 2 0 0 0 2-2v-2h2v-2h-2v-2h2V9h-2V7a2 2 0 0 0-2-2h-2V3h-2v2h-2V3zm-2 4h10v10H7z"/></svg>',
+  fire: '<svg viewBox="0 0 24 24"><path d="M13.5.7s.7 2.6.7 4.7c0 2-1.3 3.6-3.3 3.6S7.5 7.4 7.5 5.4l.03-.36C5.6 7.4 4.5 10.3 4.5 13.5a7.5 7.5 0 0 0 15 0C19.5 8.6 17.2 4.3 13.5.7"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>',
+  steam: '<svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-9.96 9.2l5.36 2.2a2.8 2.8 0 0 1 1.6-.5h.16l2.4-3.46v-.05a3.8 3.8 0 1 1 3.8 3.8h-.09l-3.4 2.44v.13a2.84 2.84 0 0 1-5.62.6L2.4 14.9A10 10 0 1 0 12 2M8.3 17.2l-1.23-.5a2.1 2.1 0 1 0 1.15-2.9l1.27.53a1.55 1.55 0 1 1-1.2 2.87m9.2-7.8a2.53 2.53 0 1 0-2.53 2.53 2.53 2.53 0 0 0 2.53-2.53m-4.43 0a1.9 1.9 0 1 1 1.9 1.9 1.9 1.9 0 0 1-1.9-1.9"/></svg>',
+  win: '<svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zm2 4v10h12V8z"/></svg>',
+  folder: '<svg viewBox="0 0 24 24"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M9 3v1H4v2h1v13a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V6h1V4h-5V3zm-2 3h10v13H7zm2 2v9h2V8zm4 0v9h2V8z"/></svg>',
+  up: '<svg viewBox="0 0 24 24"><path d="M7.4 15.4 12 10.8l4.6 4.6L18 14l-6-6-6 6z"/></svg>',
+  bios: '<svg viewBox="0 0 24 24"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h10v2H4z"/></svg>',
+  bolt: '<svg viewBox="0 0 24 24"><path d="M11 21h-1l1-7H7.5c-.6 0-.6-.3-.4-.6L13 3h1l-1 7h3.5c.5 0 .6.3.4.6z"/></svg>',
+};
+
+/* ================= bridge ================= */
+const host = window.chrome?.webview;
+let reqSeq = 0;
+const pending = new Map();
+const api = {
+  send(cmd, payload = {}) { host ? host.postMessage({ cmd, ...payload }) : Mock.handle({ cmd, ...payload }); },
+  request(cmd, payload = {}) {
+    const id = 'r' + (++reqSeq);
+    return new Promise(res => { pending.set(id, res); api.send(cmd, { ...payload, id }); });
+  },
+};
+function onMessage(m) {
+  switch (m.type) {
+    case 'state': onState(m.data); break;
+    case 'settings': onSettings(m.data); break;
+    case 'update': S.update = m.data; renderUpdate(); break;
+    case 'app': S.app = m.data; $('#version').textContent = 'v' + m.data.version; if (S.page === 'dashboard') renderDashboard(); break;
+    case 'toast': onActiveToast(m.data); break;
+    case 'reply': { const r = pending.get(m.id); if (r) { pending.delete(m.id); r(m.data); } break; }
+  }
+}
+if (host) host.addEventListener('message', e => onMessage(e.data));
+
+/* ================= navigation ================= */
+$('#nav').addEventListener('click', e => {
+  const a = e.target.closest('a[data-page]');
+  if (a) go(a.dataset.page);
+});
+function go(page) {
+  S.page = page;
+  $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.page === page));
+  $$('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + page));
+  render(page);
+}
+function render(page = S.page) {
+  ({ dashboard: renderDashboard, fans: renderFans, profiles: renderProfiles, games: renderGames, settings: renderSettings })[page]?.();
+}
+
+/* ================= spinning fans ================= */
+const spinners = new Map(); // element -> { angle, cur, target }
+document.body.insertAdjacentHTML('afterbegin', `<svg width="0" height="0" style="position:absolute"><defs>
+  <linearGradient id="fg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00e5ff"/><stop offset="1" stop-color="#8b5cff"/></linearGradient>
+  <linearGradient id="fgIdle" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b4460"/><stop offset="1" stop-color="#2a3048"/></linearGradient>
+</defs></svg>`);
+function fanSvg(id) {
+  const blades = Array.from({ length: 7 }, (_, i) =>
+    `<path transform="rotate(${i * 360 / 7} 32 32)" d="M32 32C31 23 35 12 44 8c1 8-3 17-12 24Z"/>`).join('');
+  return `<svg viewBox="0 0 64 64"><circle class="frame" cx="32" cy="32" r="29.5"/>
+    <g class="blades" data-blades="${esc(id)}" fill="url(#fgIdle)">${blades}<circle cx="32" cy="32" r="7" fill="#0b0e1a" stroke="currentColor" stroke-width="2"/></g></svg>`;
+}
+function setSpin(id, rpm, pct) {
+  const speed = rpm != null ? Math.min(rpm, 3500) * 0.22 : (pct ?? 0) * 6; // visual deg/s
+  $$(`[data-blades="${CSS.escape(id)}"]`).forEach(el => {
+    let o = spinners.get(el);
+    if (!o) { o = { angle: Math.random() * 360, cur: 0, target: 0 }; spinners.set(el, o); }
+    o.target = speed;
+    const on = speed > 1;
+    el.setAttribute('fill', on ? 'url(#fg)' : 'url(#fgIdle)');
+    el.closest('.fan-svg')?.classList.toggle('spin', on);
+  });
+}
+let lastFrame = performance.now();
+function frame(t) {
+  const dt = Math.min(0.1, (t - lastFrame) / 1000); lastFrame = t;
+  for (const [el, o] of spinners) {
+    if (!el.isConnected) { spinners.delete(el); continue; }
+    o.cur += (o.target - o.cur) * Math.min(1, dt * 1.8);
+    o.angle = (o.angle + o.cur * dt) % 360;
+    el.style.transform = `rotate(${o.angle}deg)`;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+/* ================= state ================= */
+function visibleFans() { return (S.state?.fans ?? []).filter(f => !f.hidden); }
+function profileById(id) { return S.settings?.profiles.find(p => p.id === id); }
+function tempColor(t) { return t == null ? '#5b647d' : t < 60 ? '#00e5ff' : t < 75 ? '#3ddc97' : t < 85 ? '#ffb020' : '#ff4d5e'; }
+
+function onState(st) {
+  const prev = S.state;
+  S.state = st;
+  const h = S.history;
+  h.cpu.push(st.cpuTemp); h.gpu.push(st.gpuTemp);
+  if (h.cpu.length > 180) { h.cpu.shift(); h.gpu.shift(); }
+
+  document.documentElement.style.setProperty('--accent', st.active.reason === 'failsafe' ? '#ff4d5e' : st.active.color);
+  $('#activeName').textContent = st.active.game ?? st.active.profileName;
+  $('#activeReason').textContent = { game: 'In gioco · ' + st.active.profileName, default: 'Desktop', failsafe: 'Protezione termica' }[st.active.reason] ?? '';
+  $('#mbName').textContent = st.motherboard || '—';
+
+  const fansChanged = !prev || prev.fans.map(f => f.id + f.name + f.hidden + f.group).join() !== st.fans.map(f => f.id + f.name + f.hidden + f.group).join();
+  const activeChanged = !prev || prev.active.profileId !== st.active.profileId || prev.active.gameExe !== st.active.gameExe || prev.active.reason !== st.active.reason
+    || prev.conflictGcc !== st.conflictGcc || prev.error !== st.error;
+  if (S.page === 'dashboard' && (fansChanged || activeChanged || !$('#page-dashboard').childElementCount)) renderDashboard();
+  else if (S.page === 'fans' && fansChanged) renderFans();
+  else if (S.page === 'games' && prev && prev.runningGames.join() !== st.runningGames.join()) renderGames();
+  liveUpdate();
+}
+
+function onSettings(data) {
+  S.settings = data.settings;
+  S.icons = data.icons || {};
+  if (!S.selProfile || !profileById(S.selProfile)) S.selProfile = S.settings.profiles[1]?.id ?? 'bios';
+  if (!S.dirty) S.draft = clone(profileById(S.selProfile));
+  if (S.page === 'profiles') renderProfiles(true);
+  else render();
+}
+
+/* live values updated every tick without re-rendering */
+function liveUpdate() {
+  const st = S.state; if (!st) return;
+  for (const f of st.fans) {
+    setSpin(f.id, f.hasTach ? f.rpm : null, f.percent);
+    $$(`[data-rpm="${CSS.escape(f.id)}"]`).forEach(e => e.textContent = f.hasTach ? fmt(f.rpm) : '—');
+    $$(`[data-pct="${CSS.escape(f.id)}"]`).forEach(e => e.textContent = f.controlled ? fmt(f.percent) + '%' : 'BIOS');
+    $$(`[data-pctbar="${CSS.escape(f.id)}"]`).forEach(e => e.style.width = (f.controlled ? f.percent ?? 0 : f.hasTach ? Math.min(100, (f.rpm ?? 0) / 25) : 0) + '%');
+    $$(`[data-mode="${CSS.escape(f.id)}"]`).forEach(e => {
+      const m = { bios: ['BIOS', ''], fixed: ['Fissa', 'live'], curve: ['Curva', 'live'], failsafe: ['Failsafe', 'hot'], identify: ['Identifica', 'warn'] }[f.mode] ?? [f.mode, ''];
+      e.textContent = m[0]; e.className = 'badge ' + m[1];
+    });
+    $$(`.fan-card[data-id="${CSS.escape(f.id)}"]`).forEach(e => {
+      e.classList.toggle('controlled', f.controlled);
+      e.classList.toggle('identify', st.identify === f.id);
+    });
+  }
+  if (S.page === 'dashboard') {
+    gauge('cpu', st.cpuTemp, st.cpuLoad, st.cpuPower);
+    gauge('gpu', st.gpuTemp, st.gpuLoad, st.gpuPower, st.gpuHotspot);
+    drawChart();
+  }
+  if (S.page === 'profiles') updateCurveNow();
+}
+
+/* ================= dashboard ================= */
+function renderDashboard() {
+  const st = S.state, el = $('#page-dashboard');
+  if (!st) { el.innerHTML = `<div class="spinner"></div>`; return; }
+  const a = st.active;
+  const icon = a.gameExe && S.icons[a.gameExe] ? `<img src="${S.icons[a.gameExe]}">` : (a.reason === 'game' ? ICONS.game : a.reason === 'failsafe' ? ICONS.fire : ICONS.desk);
+  const title = a.reason === 'game' ? esc(a.game) : a.reason === 'failsafe' ? 'Protezione termica' : 'Modalità desktop';
+  const desc = a.reason === 'game' ? `Profilo <b>${esc(a.profileName)}</b> applicato automaticamente`
+    : a.reason === 'failsafe' ? 'Temperatura critica: tutte le ventole al 100%'
+    : a.profileId === 'bios' ? 'Nessun gioco attivo · le ventole seguono le curve del BIOS'
+    : `Nessun gioco attivo · profilo predefinito <b>${esc(a.profileName)}</b>`;
+  const ctrl = st.fans.filter(f => f.controlled).length;
+
+  el.innerHTML = `
+    ${S.app && S.app.driver === false ? `<div class="alert err" style="justify-content:space-between"><div><b>Driver PawnIO mancante.</b> Serve per leggere e comandare le ventole della scheda madre.</div>
+      <button class="btn primary small" onclick="this.disabled=true;this.textContent='Installazione…';api.send('installDriver')">Installa driver</button></div>` : ''}
+    ${st.error ? `<div class="alert err">${ICONS.fire}<div>${esc(st.error)}</div></div>` : ''}
+    ${st.conflictGcc ? `<div class="alert warn"><b>GIGABYTE Control Center è in esecuzione.</b>&nbsp;Può sovrascrivere le ventole: chiudilo o disattiva il suo avvio automatico.</div>` : ''}
+    ${a.reason === 'failsafe' ? `<div class="alert hot">${ICONS.fire}<b>Temperatura critica rilevata — ventole forzate al massimo.</b></div>` : ''}
+    <div class="glass card hero reveal">
+      <div class="hero-main">
+        <div class="hero-icon">${icon}</div>
+        <div style="min-width:0">
+          <small>${a.reason === 'game' ? 'Gioco rilevato' : 'Stato'}</small>
+          <h2>${title}</h2>
+          <p>${desc}</p>
+        </div>
+      </div>
+      <div class="hero-side">
+        <span class="badge ${ctrl ? 'live' : ''}">${ctrl ? ctrl + ' ventole controllate' : 'Controllo BIOS'}</span>
+        <button class="btn small" onclick="go('${a.reason === 'game' ? 'games' : 'profiles'}')">${a.reason === 'game' ? 'Gestisci giochi' : 'Modifica profili'}</button>
+      </div>
+    </div>
+    <div class="dash-grid">
+      ${gaugeCard('cpu', 'Processore', st.cpuName, 'Carico', 'Potenza')}
+      ${gaugeCard('gpu', 'Scheda video', st.gpuName, 'Carico', 'Potenza')}
+      <div class="glass chart-card reveal" style="animation-delay:.12s">
+        <div class="label">Temperature · ultimi 3 minuti
+          <span class="legend"><span><i style="background:var(--cyan)"></i>CPU</span><span><i style="background:var(--pink)"></i>GPU</span></span></div>
+        <canvas id="chart"></canvas>
+      </div>
+    </div>
+    <h2>Ventole</h2>
+    <div class="fan-grid">${visibleFans().map((f, i) => `
+      <div class="glass fan-card reveal" data-id="${esc(f.id)}" style="animation-delay:${0.04 * i + .15}s">
+        <div class="fan-top">
+          <div class="fan-svg">${fanSvg(f.id)}</div>
+          <div style="min-width:0">
+            <div class="fan-name">${esc(f.name)}</div>
+            <div class="fan-sub">${GROUPS[f.group] ?? f.group} · ${esc(f.hardware)}</div>
+          </div>
+        </div>
+        <div class="row" style="justify-content:space-between">
+          <div class="fan-rpm num"><b data-rpm="${esc(f.id)}">—</b><span>RPM</span></div>
+          <span class="badge" data-mode="${esc(f.id)}"></span>
+        </div>
+        <div class="pct"><div class="bar"><i data-pctbar="${esc(f.id)}"></i></div><span class="num" data-pct="${esc(f.id)}"></span></div>
+      </div>`).join('')}
+    </div>`;
+  liveUpdate();
+}
+
+function gaugeCard(key, label, name, l1, l2) {
+  const r = 80, c = 2 * Math.PI * r, arc = c * 240 / 360;
+  return `<div class="glass gauge-card reveal" style="animation-delay:${key === 'cpu' ? .04 : .08}s">
+    <div class="label">${label}<b title="${esc(name)}">${esc(name)}</b></div>
+    <div class="gauge" id="g-${key}">
+      <svg viewBox="0 0 200 180">
+        <defs><linearGradient id="gg-${key}" x1="0" x2="1"><stop offset="0" stop-color="${key === 'cpu' ? '#00e5ff' : '#ff2e88'}"/><stop offset="1" stop-color="#8b5cff"/></linearGradient></defs>
+        <circle class="track" cx="100" cy="100" r="${r}" fill="none" stroke-width="14" stroke-linecap="round" stroke-dasharray="${arc} ${c}" transform="rotate(150 100 100)"/>
+        <circle class="arc" cx="100" cy="100" r="${r}" fill="none" stroke="url(#gg-${key})" stroke-width="14" stroke-linecap="round" stroke-dasharray="0 ${c}" transform="rotate(150 100 100)" data-arc="${arc}" data-c="${c}"/>
+        ${[0, 25, 50, 75, 100].map(p => { const ang = (150 + p / 100 * 240) * Math.PI / 180; return `<circle cx="${100 + 98 * Math.cos(ang)}" cy="${100 + 98 * Math.sin(ang)}" r="1.6" fill="#5b647d"/>`; }).join('')}
+      </svg>
+      <div class="value num"><b>—</b><span>°C</span><small></small></div>
+    </div>
+    <div class="gauge-stats">
+      <div class="stat"><small>${l1}</small><b class="num" data-s="load">—</b><div class="bar"><i data-s="loadbar"></i></div></div>
+      <div class="stat"><small>${l2}</small><b class="num" data-s="power">—</b><div class="bar"><i data-s="powbar"></i></div></div>
+    </div>
+  </div>`;
+}
+
+function gauge(key, temp, load, power, hotspot) {
+  const g = $('#g-' + key); if (!g) return;
+  const arcEl = $('.arc', g);
+  const arc = +arcEl.dataset.arc, c = +arcEl.dataset.c;
+  const frac = Math.max(0, Math.min(1, ((temp ?? 20) - 20) / 80));
+  arcEl.setAttribute('stroke-dasharray', `${arc * frac} ${c}`);
+  arcEl.style.setProperty('--gc', tempColor(temp));
+  const v = $('.value b', g);
+  animateNumber(v, temp);
+  v.style.color = tempColor(temp);
+  $('.value small', g).textContent = hotspot != null ? `Hotspot ${fmt(hotspot)}°` : '';
+  const card = g.closest('.gauge-card');
+  $('[data-s=load]', card).textContent = load == null ? '—' : fmt(load) + '%';
+  $('[data-s=loadbar]', card).style.width = (load ?? 0) + '%';
+  $('[data-s=power]', card).textContent = power == null ? '—' : fmt(power) + ' W';
+  $('[data-s=powbar]', card).style.width = Math.min(100, (power ?? 0) / (key === 'cpu' ? 1.6 : 3.2)) + '%';
+}
+
+function animateNumber(el, to) {
+  if (to == null) { el.textContent = '—'; return; }
+  const from = parseFloat(el.dataset.v ?? to);
+  el.dataset.v = to;
+  const t0 = performance.now();
+  const step = t => {
+    const k = Math.min(1, (t - t0) / 700), e = 1 - Math.pow(1 - k, 3);
+    el.textContent = Math.round(from + (to - from) * e);
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
+function drawChart() {
+  const cv = $('#chart'); if (!cv) return;
+  const dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== w * dpr || cv.height !== h * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const pad = { l: 30, r: 6, t: 8, b: 18 }, lo = 20, hi = 100;
+  const X = i => pad.l + (w - pad.l - pad.r) * i / 179, Y = v => pad.t + (h - pad.t - pad.b) * (1 - (v - lo) / (hi - lo));
+  ctx.font = '11px Segoe UI'; ctx.fillStyle = '#5b647d'; ctx.strokeStyle = 'rgba(255,255,255,.06)'; ctx.lineWidth = 1;
+  for (let v = 20; v <= 100; v += 20) {
+    ctx.beginPath(); ctx.moveTo(pad.l, Y(v)); ctx.lineTo(w - pad.r, Y(v)); ctx.stroke();
+    ctx.fillText(v + '°', 2, Y(v) + 4);
+  }
+  const series = [[S.history.cpu, '#00e5ff'], [S.history.gpu, '#ff2e88']];
+  for (const [data, col] of series) {
+    const off = 180 - data.length;
+    const pts = data.map((v, i) => v == null ? null : [X(i + off), Y(Math.max(lo, Math.min(hi, v)))]).filter(Boolean);
+    if (pts.length < 2) continue;
+    const grad = ctx.createLinearGradient(0, pad.t, 0, h - pad.b);
+    grad.addColorStop(0, col + '55'); grad.addColorStop(1, col + '00');
+    ctx.beginPath(); ctx.moveTo(pts[0][0], h - pad.b);
+    pts.forEach(p => ctx.lineTo(p[0], p[1]));
+    ctx.lineTo(pts.at(-1)[0], h - pad.b); ctx.closePath(); ctx.fillStyle = grad; ctx.fill();
+    ctx.beginPath(); pts.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]));
+    ctx.strokeStyle = col; ctx.lineWidth = 2.2; ctx.shadowColor = col; ctx.shadowBlur = 10; ctx.stroke(); ctx.shadowBlur = 0;
+    const last = pts.at(-1);
+    ctx.beginPath(); ctx.arc(last[0], last[1], 4, 0, Math.PI * 2); ctx.fillStyle = col; ctx.fill();
+  }
+}
+addEventListener('resize', () => S.page === 'dashboard' && drawChart());
+
+/* ================= fans page ================= */
+function renderFans() {
+  const el = $('#page-fans'), st = S.state;
+  if (!st) { el.innerHTML = '<div class="spinner"></div>'; return; }
+  el.innerHTML = `
+    <div class="head"><div><h1>Ventole</h1><p class="subtitle">Rinomina i canali, assegnali a un gruppo e usa <b>Identifica</b> per capire quale ventola è collegata a ogni header.</p></div></div>
+    <div class="fan-list">${st.fans.map((f, i) => `
+      <div class="glass fan-row reveal ${f.hidden ? 'hiddenfan' : ''}" style="animation-delay:${i * .03}s">
+        <div class="fan-svg">${fanSvg(f.id)}</div>
+        <div>
+          <input type="text" value="${esc(f.name)}" data-label="${esc(f.id)}" placeholder="${esc(f.defaultName)}" style="width:100%">
+          <div class="meta">${esc(f.hardware)} · ${esc(f.defaultName)} ${f.hasTach ? '' : '· <span style="color:var(--amber)">nessun segnale RPM</span>'} · ${fmt(f.min)}–${fmt(f.max)}%</div>
+        </div>
+        <select data-group="${esc(f.id)}">${Object.entries(GROUPS).map(([k, v]) => `<option value="${k}" ${f.group === k ? 'selected' : ''}>Gruppo ${v}</option>`).join('')}</select>
+        <div class="fan-live"><div class="fan-rpm num"><b data-rpm="${esc(f.id)}">—</b><span>RPM</span></div>
+          <div class="pct"><div class="bar"><i data-pctbar="${esc(f.id)}"></i></div><span class="num" data-pct="${esc(f.id)}"></span></div></div>
+        <button class="btn small" data-identify="${esc(f.id)}">${ICONS.bolt}Identifica</button>
+        <label class="switch" title="Mostra nella dashboard"><input type="checkbox" data-hide="${esc(f.id)}" ${f.hidden ? '' : 'checked'}><span></span></label>
+      </div>`).join('')}
+    </div>`;
+  $$('[data-label]', el).forEach(i => i.addEventListener('change', () => api.send('setFan', { id: i.dataset.label, label: i.value })));
+  $$('[data-group]', el).forEach(s => s.addEventListener('change', () => api.send('setFan', { id: s.dataset.group, group: s.value })));
+  $$('[data-hide]', el).forEach(c => c.addEventListener('change', () => api.send('setFan', { id: c.dataset.hide, hidden: !c.checked })));
+  $$('[data-identify]', el).forEach(b => b.addEventListener('click', () => {
+    api.send('identify', { id: b.dataset.identify });
+    toast('Identificazione', 'Ventola al 100% per 6 secondi: ascolta quale accelera', '#ffb020', ICONS.bolt);
+  }));
+  liveUpdate();
+}
+
+/* ================= profiles ================= */
+function renderProfiles(keepEditor) {
+  const el = $('#page-profiles'), s = S.settings;
+  if (!s) { el.innerHTML = '<div class="spinner"></div>'; return; }
+  if (!S.draft) S.draft = clone(profileById(S.selProfile));
+  const listHtml = s.profiles.map(p => `
+    <div class="profile-item ${p.id === S.selProfile ? 'sel' : ''}" data-pid="${esc(p.id)}">
+      <span class="sw" style="background:${p.color};color:${p.color}"></span>
+      <span class="nm">${esc(p.name)}</span>
+      ${s.defaultProfileId === p.id ? '<span class="tag">Desktop</span>' : ''}
+    </div>`).join('') + `<button class="btn small" id="newProfile" style="margin:8px 4px 4px">${ICONS.plus}Nuovo profilo</button>`;
+
+  if (keepEditor && $('#profileList')) { $('#profileList').innerHTML = listHtml; bindProfileList(); return; }
+
+  el.innerHTML = `
+    <div class="head"><div><h1>Profili</h1><p class="subtitle">Ogni profilo definisce come girano le ventole. Assegnali ai giochi o usane uno quando sei sul desktop.</p></div></div>
+    <div class="profiles-layout">
+      <div class="glass profile-list reveal" id="profileList">${listHtml}</div>
+      <div class="glass editor reveal" id="editor" style="animation-delay:.06s"></div>
+    </div>`;
+  bindProfileList();
+  renderEditor();
+}
+
+function bindProfileList() {
+  $$('#profileList [data-pid]').forEach(it => it.addEventListener('click', () => {
+    if (S.dirty && !confirm('Ci sono modifiche non salvate. Scartarle?')) return;
+    S.selProfile = it.dataset.pid; S.draft = clone(profileById(S.selProfile)); S.dirty = false; S.target = 'g:cpu';
+    renderProfiles(true); renderEditor();
+  }));
+  $('#newProfile').addEventListener('click', () => {
+    if (S.dirty && !confirm('Ci sono modifiche non salvate. Scartarle?')) return;
+    const base = clone(profileById('gaming') ?? S.settings.profiles[0]);
+    const p = { ...base, id: Math.random().toString(36).slice(2, 10), name: 'Nuovo profilo', builtIn: false, color: COLORS[Math.floor(Math.random() * 6)] };
+    S.selProfile = p.id; S.draft = p; S.dirty = true;
+    api.send('saveProfile', { profile: p });
+    S.dirty = false;
+  });
+}
+
+function currentRule(create) {
+  const d = S.draft, [kind, key] = [S.target.slice(0, 1), S.target.slice(2)];
+  const bag = kind === 'g' ? (d.groups ??= {}) : (d.fans ??= {});
+  if (!bag[key] && create) bag[key] = { mode: 'bios', fixed: 50, source: defaultSource(key), points: PRESETS['Bilanciata'].map(([t, p]) => ({ t, p })) };
+  return bag[key];
+}
+function defaultSource(key) {
+  const g = S.target.startsWith('g:') ? key : (S.state?.fans.find(f => f.id === key)?.group ?? 'cpu');
+  return g === 'gpu' ? 'virtual/gpu' : g === 'case' ? 'virtual/max' : 'virtual/cpu';
+}
+function markDirty() { S.dirty = true; const b = $('#saveProfile'); if (b) b.disabled = false; }
+
+function renderEditor() {
+  const ed = $('#editor'), d = S.draft;
+  if (!ed || !d) return;
+  const ro = d.builtIn;
+  const isDefault = S.settings.defaultProfileId === d.id;
+  const fans = S.state?.fans ?? [];
+  const tgt = (key, title, sub, ovr) => `<div class="target ${S.target === key ? 'on' : ''} ${ovr ? 'ovr' : ''}" data-target="${esc(key)}"><b>${esc(title)}</b><small>${esc(sub)}</small></div>`;
+  const modeName = r => !r ? 'BIOS' : ({ bios: 'BIOS', fixed: `Fissa ${fmt(r.fixed)}%`, curve: 'Curva' })[r.mode];
+
+  ed.innerHTML = `
+    <div class="editor-head">
+      <span class="sw" style="width:18px;height:18px;border-radius:6px;background:${d.color};box-shadow:0 0 14px ${d.color}"></span>
+      <input type="text" id="pName" value="${esc(d.name)}" ${ro ? 'disabled' : ''}>
+      ${ro ? '' : `<div class="swatches">${COLORS.map(c => `<i style="background:${c};color:${c}" class="${c === d.color ? 'on' : ''}" data-color="${c}"></i>`).join('')}</div>`}
+    </div>
+    ${ro ? `<div class="bios-box">${ICONS.bios}<div><b>Profilo BIOS</b></div><p>GameFans non tocca le ventole: valgono le curve impostate nel BIOS (Smart Fan).<br>È il comportamento predefinito quando non giochi.</p></div>` : `
+    <div class="targets">
+      ${Object.entries(GROUPS).map(([k, v]) => tgt('g:' + k, 'Gruppo ' + v, modeName(d.groups?.[k]))).join('')}
+      ${fans.length ? '<div class="targets-label">Personalizza singola ventola</div>' : ''}
+      ${fans.filter(f => !f.hidden).map(f => tgt('f:' + f.id, f.name, d.fans?.[f.id] ? modeName(d.fans[f.id]) : 'eredita dal gruppo', true)).join('')}
+    </div>
+    <div id="ruleBox"></div>`}
+    <div class="editor-foot">
+      <div class="row">
+        ${isDefault ? '<span class="badge live">Profilo desktop attivo</span>' : `<button class="btn" id="setDefault">${ICONS.desk}Usa quando non giochi</button>`}
+      </div>
+      <div class="row">
+        <button class="btn" id="dupProfile">Duplica</button>
+        ${ro ? '' : `<button class="btn danger" id="delProfile">${ICONS.trash}Elimina</button>
+        <button class="btn primary" id="saveProfile" ${S.dirty ? '' : 'disabled'}>Salva profilo</button>`}
+      </div>
+    </div>`;
+
+  $('#pName')?.addEventListener('input', e => { d.name = e.target.value; markDirty(); });
+  $$('[data-color]', ed).forEach(c => c.addEventListener('click', () => { d.color = c.dataset.color; markDirty(); renderEditor(); }));
+  $$('[data-target]', ed).forEach(t => t.addEventListener('click', () => { S.target = t.dataset.target; renderEditor(); }));
+  $('#setDefault')?.addEventListener('click', () => api.send('setDefaultProfile', { id: d.id }));
+  $('#saveProfile')?.addEventListener('click', () => {
+    api.send('saveProfile', { profile: d }); S.dirty = false;
+    toast('Profilo salvato', d.name, d.color, ICONS.bolt);
+  });
+  $('#delProfile')?.addEventListener('click', () => {
+    if (!confirm(`Eliminare il profilo "${d.name}"? I giochi che lo usano torneranno al BIOS.`)) return;
+    api.send('deleteProfile', { id: d.id }); S.dirty = false; S.selProfile = null; S.draft = null;
+  });
+  $('#dupProfile').addEventListener('click', () => {
+    const p = { ...clone(d), id: Math.random().toString(36).slice(2, 10), name: d.name + ' (copia)', builtIn: false };
+    if (d.builtIn) p.groups = {};
+    S.selProfile = p.id; S.draft = p; S.dirty = false;
+    api.send('saveProfile', { profile: p });
+  });
+  if (!ro) renderRule();
+}
+
+function renderRule() {
+  const box = $('#ruleBox'); if (!box) return;
+  const isFan = S.target.startsWith('f:');
+  const rule = currentRule(false);
+  const mode = rule ? rule.mode : (isFan ? 'inherit' : 'bios');
+  const modes = isFan ? [['inherit', 'Eredita'], ['bios', 'BIOS'], ['fixed', 'Fissa'], ['curve', 'Curva']] : [['bios', 'BIOS'], ['fixed', 'Fissa'], ['curve', 'Curva']];
+
+  let body = '';
+  if (mode === 'inherit') {
+    const g = S.state?.fans.find(f => f.id === S.target.slice(2))?.group ?? 'cpu';
+    body = `<div class="bios-box">Questa ventola segue la regola del <b>gruppo ${GROUPS[g]}</b>.<br>Scegli un'altra modalità per personalizzarla.</div>`;
+  } else if (mode === 'bios') {
+    body = `<div class="bios-box">${ICONS.bios}<div>Controllo lasciato al <b>BIOS</b> con questo profilo.</div></div>`;
+  } else if (mode === 'fixed') {
+    body = `<div class="fixed-box"><div class="bigval num" id="fixedVal">${fmt(rule.fixed)}%</div>
+      <input type="range" min="0" max="100" value="${rule.fixed}" id="fixedRange" style="margin-top:16px"></div>`;
+  } else {
+    body = `<div class="rule-grid">
+      <div><div class="curve-wrap"><svg class="curve" id="curve" viewBox="0 0 640 340"></svg></div>
+        <div class="curve-hint">Trascina i punti · doppio clic per aggiungere · clic destro per rimuovere</div></div>
+      <div class="rule-side">
+        <div class="field"><label>Sensore di temperatura</label><select id="srcSel">${sourceOptions(rule.source)}</select></div>
+        <div class="field"><label>Curve predefinite</label><div class="preset-row">${Object.keys(PRESETS).map(k => `<button class="btn small" data-preset="${k}">${k}</button>`).join('')}</div></div>
+        <div class="stat"><small>Temperatura attuale</small><b class="num" id="nowTemp">—</b></div>
+        <div class="stat"><small>Velocità risultante</small><b class="num" id="nowPct">—</b></div>
+      </div></div>`;
+  }
+  box.innerHTML = `<div class="row" style="margin-bottom:16px"><div class="seg">${modes.map(([k, v]) => `<button data-mode-set="${k}" class="${k === mode ? 'on' : ''}">${v}</button>`).join('')}</div></div>${body}`;
+
+  $$('[data-mode-set]', box).forEach(b => b.addEventListener('click', () => {
+    const m = b.dataset.modeSet;
+    if (m === 'inherit') delete S.draft.fans[S.target.slice(2)];
+    else currentRule(true).mode = m;
+    markDirty(); renderEditor();
+  }));
+  $('#fixedRange')?.addEventListener('input', e => { rule.fixed = +e.target.value; $('#fixedVal').textContent = e.target.value + '%'; markDirty(); });
+  $('#srcSel')?.addEventListener('change', e => { rule.source = e.target.value; markDirty(); updateCurveNow(); });
+  $$('[data-preset]', box).forEach(b => b.addEventListener('click', () => { rule.points = PRESETS[b.dataset.preset].map(([t, p]) => ({ t, p })); markDirty(); drawCurve(); }));
+  if (mode === 'curve') { drawCurve(); bindCurve(); }
+}
+
+function sourceOptions(sel) {
+  const virt = [['virtual/cpu', 'CPU (principale)'], ['virtual/gpu', 'GPU (principale)'], ['virtual/max', 'Massimo tra CPU e GPU']];
+  const sensors = S.state?.sensors ?? [];
+  const byHw = {};
+  sensors.forEach(s => (byHw[s.hardware] ??= []).push(s));
+  return `<optgroup label="Automatico">${virt.map(([v, l]) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${l}</option>`).join('')}</optgroup>` +
+    Object.entries(byHw).map(([hw, list]) => `<optgroup label="${esc(hw)}">${list.map(s => `<option value="${esc(s.id)}" ${s.id === sel ? 'selected' : ''}>${esc(s.name)} (${fmt(s.value)}°)</option>`).join('')}</optgroup>`).join('');
+}
+
+/* ---- curve editor ---- */
+const CV = { w: 640, h: 340, l: 44, r: 16, t: 16, b: 30, tmin: 20, tmax: 100 };
+const cx = t => CV.l + (CV.w - CV.l - CV.r) * (t - CV.tmin) / (CV.tmax - CV.tmin);
+const cy = p => CV.t + (CV.h - CV.t - CV.b) * (1 - p / 100);
+const ct = x => CV.tmin + (x - CV.l) / (CV.w - CV.l - CV.r) * (CV.tmax - CV.tmin);
+const cp = y => 100 * (1 - (y - CV.t) / (CV.h - CV.t - CV.b));
+let dragIdx = -1;
+
+function evalCurve(pts, t) {
+  const s = [...pts].sort((a, b) => a.t - b.t);
+  if (!s.length) return 100;
+  if (t <= s[0].t) return s[0].p;
+  if (t >= s.at(-1).t) return s.at(-1).p;
+  for (let i = 1; i < s.length; i++) if (t <= s[i].t) return s[i - 1].p + (s[i].p - s[i - 1].p) * (t - s[i - 1].t) / Math.max(.001, s[i].t - s[i - 1].t);
+  return s.at(-1).p;
+}
+
+function drawCurve() {
+  const svg = $('#curve'), rule = currentRule(false); if (!svg || !rule) return;
+  rule.points.sort((a, b) => a.t - b.t);
+  const pts = rule.points;
+  let g = '';
+  for (let t = 20; t <= 100; t += 10) g += `<line class="gridl" x1="${cx(t)}" x2="${cx(t)}" y1="${CV.t}" y2="${CV.h - CV.b}"/><text class="axis" x="${cx(t)}" y="${CV.h - 10}" text-anchor="middle">${t}°</text>`;
+  for (let p = 0; p <= 100; p += 20) g += `<line class="gridl" x1="${CV.l}" x2="${CV.w - CV.r}" y1="${cy(p)}" y2="${cy(p)}"/><text class="axis" x="${CV.l - 8}" y="${cy(p) + 4}" text-anchor="end">${p}%</text>`;
+  const line = [[CV.tmin, pts[0]?.p ?? 0], ...pts.map(p => [p.t, p.p]), [CV.tmax, pts.at(-1)?.p ?? 100]];
+  const d = line.map(([t, p], i) => `${i ? 'L' : 'M'}${cx(t)},${cy(p)}`).join(' ');
+  const area = d + ` L${cx(CV.tmax)},${cy(0)} L${cx(CV.tmin)},${cy(0)} Z`;
+  svg.innerHTML = `<defs><linearGradient id="curveFill" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="${S.draft.color}" stop-opacity=".35"/><stop offset="1" stop-color="${S.draft.color}" stop-opacity="0"/></linearGradient></defs>
+    ${g}<path class="area" d="${area}"/><path class="line" d="${d}" style="stroke:${S.draft.color}"/>
+    <g id="nowG"></g>
+    ${pts.map((p, i) => `<circle class="pt ${i === dragIdx ? 'drag' : ''}" data-i="${i}" cx="${cx(p.t)}" cy="${cy(p.p)}" r="7"/>`).join('')}
+    <text class="tip" id="tip" x="0" y="0" text-anchor="middle"></text>`;
+  updateCurveNow();
+}
+
+function sourceTemp(src) {
+  const st = S.state; if (!st) return null;
+  if (src === 'virtual/cpu') return st.cpuTemp;
+  if (src === 'virtual/gpu') return st.gpuTemp;
+  if (src === 'virtual/max') return Math.max(st.cpuTemp ?? 0, st.gpuTemp ?? 0) || null;
+  return st.sensors.find(s => s.id === src)?.value ?? null;
+}
+
+function updateCurveNow() {
+  const g = $('#nowG'), rule = currentRule(false);
+  if (!g || !rule || rule.mode !== 'curve') return;
+  const t = sourceTemp(rule.source);
+  if (t == null) { g.innerHTML = ''; return; }
+  const p = evalCurve(rule.points, t), x = cx(Math.max(CV.tmin, Math.min(CV.tmax, t)));
+  g.innerHTML = `<line class="now-line" x1="${x}" x2="${x}" y1="${CV.t}" y2="${CV.h - CV.b}"/><circle class="now-dot" cx="${x}" cy="${cy(p)}" r="6"/>`;
+  $('#nowTemp').textContent = fmt(t, 1) + ' °C';
+  $('#nowPct').textContent = fmt(p) + ' %';
+}
+
+function svgPoint(svg, e) {
+  const r = svg.getBoundingClientRect();
+  return { x: (e.clientX - r.left) * CV.w / r.width, y: (e.clientY - r.top) * CV.h / r.height };
+}
+
+function bindCurve() {
+  const svg = $('#curve');
+  svg.addEventListener('pointerdown', e => {
+    const c = e.target.closest('.pt'); if (!c || e.button !== 0) return;
+    dragIdx = +c.dataset.i; svg.setPointerCapture(e.pointerId); c.classList.add('drag');
+  });
+  svg.addEventListener('pointermove', e => {
+    if (dragIdx < 0) return;
+    const rule = currentRule(false), pts = rule.points, { x, y } = svgPoint(svg, e);
+    const lo = dragIdx > 0 ? pts[dragIdx - 1].t + 1 : CV.tmin, hi = dragIdx < pts.length - 1 ? pts[dragIdx + 1].t - 1 : CV.tmax;
+    pts[dragIdx].t = Math.round(Math.max(lo, Math.min(hi, ct(x))));
+    pts[dragIdx].p = Math.round(Math.max(0, Math.min(100, cp(y))));
+    markDirty(); drawCurve();
+    const tip = $('#tip'); tip.setAttribute('x', cx(pts[dragIdx].t)); tip.setAttribute('y', cy(pts[dragIdx].p) - 16);
+    tip.textContent = `${pts[dragIdx].t}° → ${pts[dragIdx].p}%`;
+  });
+  const end = () => { if (dragIdx >= 0) { dragIdx = -1; drawCurve(); } };
+  svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+  svg.addEventListener('dblclick', e => {
+    const rule = currentRule(false), { x, y } = svgPoint(svg, e);
+    const t = Math.round(ct(x)), p = Math.round(cp(y));
+    if (t < CV.tmin || t > CV.tmax || rule.points.some(q => Math.abs(q.t - t) < 2)) return;
+    rule.points.push({ t, p: Math.max(0, Math.min(100, p)) }); markDirty(); drawCurve();
+  });
+  svg.addEventListener('contextmenu', e => {
+    e.preventDefault();
+    const c = e.target.closest('.pt'), rule = currentRule(false);
+    if (!c || rule.points.length <= 2) return;
+    rule.points.splice(+c.dataset.i, 1); markDirty(); drawCurve();
+  });
+}
+
+/* ================= games ================= */
+function profileSelect(sel, attr) {
+  return `<select ${attr}>${S.settings.profiles.map(p => `<option value="${esc(p.id)}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`;
+}
+function gameIcon(src) { return `<div class="game-icon">${src ? `<img src="${src}">` : ICONS.game}</div>`; }
+function saveGames(games) { api.send('saveGames', { games }); }
+
+function renderGames() {
+  const el = $('#page-games'), s = S.settings;
+  if (!s) { el.innerHTML = '<div class="spinner"></div>'; return; }
+  const running = new Set((S.state?.runningGames ?? []).map(x => x.toLowerCase()));
+  el.innerHTML = `
+    <div class="head">
+      <div><h1>Giochi</h1><p class="subtitle">Quando uno di questi giochi è in esecuzione, GameFans attiva il suo profilo. All'uscita torna al profilo desktop.</p></div>
+      <div class="row">
+        <button class="btn" id="addSteam">${ICONS.steam}Scansiona Steam</button>
+        <button class="btn" id="addRunning">${ICONS.win}Dai processi aperti</button>
+        <button class="btn primary" id="addBrowse">${ICONS.folder}Sfoglia .exe</button>
+      </div>
+    </div>
+    ${s.games.length ? `<div class="game-grid">${s.games.map((g, i) => `
+      <div class="glass game-card reveal ${running.has(g.exe.toLowerCase()) ? 'running' : ''} ${g.enabled ? '' : 'disabled'}" style="animation-delay:${i * .04}s">
+        <div class="game-top">
+          ${gameIcon(S.icons[g.exe])}
+          <div style="min-width:0;flex:1">
+            <div class="game-name">${esc(g.name)}</div>
+            <div class="game-exe">${esc(g.exe)}</div>
+          </div>
+          ${running.has(g.exe.toLowerCase()) ? '<span class="badge live">In esecuzione</span>' : ''}
+        </div>
+        <div class="game-ctl">
+          ${profileSelect(g.profileId, `data-gprof="${i}"`)}
+          <label class="switch" title="Attivo"><input type="checkbox" data-gen="${i}" ${g.enabled ? 'checked' : ''}><span></span></label>
+        </div>
+        <div class="row" style="justify-content:space-between">
+          <span class="fan-sub">Priorità ${i + 1}</span>
+          <div class="row">
+            ${i ? `<button class="btn small" data-gup="${i}" title="Aumenta priorità">${ICONS.up}</button>` : ''}
+            <button class="btn small danger" data-gdel="${i}">${ICONS.trash}</button>
+          </div>
+        </div>
+      </div>`).join('')}</div>`
+    : `<div class="glass empty reveal">${ICONS.game}<h3>Nessun gioco collegato</h3><p>Aggiungi i tuoi giochi da Steam, dai processi aperti o scegliendo il file .exe.</p></div>`}`;
+
+  const games = () => clone(S.settings.games);
+  $$('[data-gprof]', el).forEach(x => x.addEventListener('change', () => { const g = games(); g[+x.dataset.gprof].profileId = x.value; saveGames(g); }));
+  $$('[data-gen]', el).forEach(x => x.addEventListener('change', () => { const g = games(); g[+x.dataset.gen].enabled = x.checked; saveGames(g); }));
+  $$('[data-gdel]', el).forEach(x => x.addEventListener('click', () => { const g = games(); g.splice(+x.dataset.gdel, 1); saveGames(g); }));
+  $$('[data-gup]', el).forEach(x => x.addEventListener('click', () => { const g = games(), i = +x.dataset.gup;[g[i - 1], g[i]] = [g[i], g[i - 1]]; saveGames(g); }));
+  $('#addSteam').addEventListener('click', pickSteam);
+  $('#addRunning').addEventListener('click', pickRunning);
+  $('#addBrowse').addEventListener('click', async () => {
+    const r = await api.request('browseExe');
+    if (r) addGame({ exe: r.exe, name: r.name, path: r.path });
+  });
+}
+
+function defaultGameProfile() { return profileById('gaming') ? 'gaming' : S.settings.profiles.find(p => !p.builtIn)?.id ?? 'bios'; }
+function hasGame(exe) { return S.settings.games.some(g => g.exe.toLowerCase() === exe.toLowerCase()); }
+function addGame({ exe, name, path, profileId }) {
+  if (hasGame(exe)) { toast('Già presente', name, '#ffb020', ICONS.game); return; }
+  saveGames([...clone(S.settings.games), { exe, name, path, profileId: profileId ?? defaultGameProfile(), enabled: true }]);
+  toast('Gioco aggiunto', name, '#3ddc97', ICONS.game);
+}
+
+function modal(html) {
+  $('#modalBody').innerHTML = html + `<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" id="modalClose">Chiudi</button></div>`;
+  $('#modal').classList.remove('hidden');
+  $('#modalClose').addEventListener('click', closeModal);
+}
+function closeModal() { $('#modal').classList.add('hidden'); render(); }
+$('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+
+async function pickSteam() {
+  modal(`<h3>Giochi Steam installati</h3><p class="subtitle" style="margin:0">Scegli l'eseguibile corretto e il profilo da usare.</p><div class="list"><div class="spinner"></div></div>`);
+  const list = await api.request('scanSteam') ?? [];
+  const box = $('#modalBody .list'); if (!box) return;
+  box.innerHTML = list.length ? list.map((g, i) => `
+    <div class="pick">
+      ${gameIcon(g.icon)}
+      <div class="info"><b>${esc(g.name)}</b>
+        <select data-sexe="${i}" style="width:100%;margin-top:6px">${g.exes.map(e => `<option value="${esc(e.exe)}|${esc(e.path)}">${esc(e.exe)} · ${(e.size / 1048576).toFixed(0)} MB</option>`).join('')}</select></div>
+      ${profileSelect(defaultGameProfile(), `data-sprof="${i}"`)}
+      <button class="btn small primary" data-sadd="${i}" ${g.exes.some(e => hasGame(e.exe)) ? 'disabled' : ''}>${g.exes.some(e => hasGame(e.exe)) ? 'Aggiunto' : 'Aggiungi'}</button>
+    </div>`).join('') : '<div class="empty">Nessun gioco Steam trovato.</div>';
+  $$('[data-sadd]', box).forEach(b => b.addEventListener('click', () => {
+    const i = b.dataset.sadd, [exe, path] = $(`[data-sexe="${i}"]`, box).value.split('|');
+    addGame({ exe, path, name: list[i].name, profileId: $(`[data-sprof="${i}"]`, box).value });
+    b.disabled = true; b.textContent = 'Aggiunto';
+  }));
+}
+
+async function pickRunning() {
+  modal(`<h3>Applicazioni aperte</h3><p class="subtitle" style="margin:0">Avvia il gioco, poi selezionalo qui.</p><div class="list"><div class="spinner"></div></div>`);
+  const list = await api.request('runningApps') ?? [];
+  const box = $('#modalBody .list'); if (!box) return;
+  box.innerHTML = list.length ? list.map((a, i) => `
+    <div class="pick">
+      ${gameIcon(a.icon)}
+      <div class="info"><b>${esc(a.title)}</b><div class="game-exe">${esc(a.exe)}</div></div>
+      ${profileSelect(defaultGameProfile(), `data-rprof="${i}"`)}
+      <button class="btn small primary" data-radd="${i}" ${hasGame(a.exe) ? 'disabled' : ''}>${hasGame(a.exe) ? 'Aggiunto' : 'Aggiungi'}</button>
+    </div>`).join('') : '<div class="empty">Nessuna finestra trovata.</div>';
+  $$('[data-radd]', box).forEach(b => b.addEventListener('click', () => {
+    const a = list[b.dataset.radd];
+    addGame({ exe: a.exe, path: a.path, name: a.title, profileId: $(`[data-rprof="${b.dataset.radd}"]`, box).value });
+    b.disabled = true; b.textContent = 'Aggiunto';
+  }));
+}
+
+/* ================= settings ================= */
+function renderSettings() {
+  const el = $('#page-settings'), s = S.settings;
+  if (!s) { el.innerHTML = '<div class="spinner"></div>'; return; }
+  const sw = (k, label, sub) => `<div class="set-row"><div>${label}<small>${sub}</small></div><label class="switch"><input type="checkbox" data-opt="${k}" ${s[k] ? 'checked' : ''}><span></span></label></div>`;
+  const num = (k, label, sub, unit) => `<div class="set-row"><div>${label}<small>${sub}</small></div><div class="row"><input type="number" data-num="${k}" value="${s[k]}"> <span class="fan-sub">${unit}</span></div></div>`;
+  el.innerHTML = `
+    <div class="head"><div><h1>Impostazioni</h1><p class="subtitle">Comportamento dell'app, sicurezza termica e aggiornamenti.</p></div></div>
+    <div class="set-grid">
+      <div class="glass card reveal">
+        <h3>Generale</h3>
+        ${sw('startWithWindows', 'Avvia con Windows', 'Parte in background all\'accesso, senza richiesta UAC')}
+        ${sw('minimizeToTray', 'Riduci nell\'area di notifica', 'Chiudere la finestra lascia attivo il controllo')}
+        ${sw('notifications', 'Notifiche', 'Avvisa quando un gioco cambia profilo')}
+        ${num('gameExitDelaySec', 'Ritardo uscita gioco', 'Mantiene il profilo per qualche secondo dopo la chiusura', 's')}
+      </div>
+      <div class="glass card reveal" style="animation-delay:.05s">
+        <h3>Sicurezza e fluidità</h3>
+        ${num('failsafeCpu', 'Soglia critica CPU', 'Sopra questa temperatura tutte le ventole vanno al 100%', '°C')}
+        ${num('failsafeGpu', 'Soglia critica GPU', 'Idem per la scheda video', '°C')}
+        ${num('rampUpPerSec', 'Accelerazione', 'Variazione massima in salita', '%/s')}
+        ${num('rampDownPerSec', 'Decelerazione', 'Variazione massima in discesa (più bassa = meno sbalzi)', '%/s')}
+      </div>
+      <div class="glass card reveal" style="animation-delay:.1s" id="updCard"></div>
+      <div class="glass card reveal" style="animation-delay:.15s">
+        <h3>Informazioni</h3>
+        <div class="set-row"><div>Scheda madre<small>${esc(S.state?.motherboard ?? '—')}</small></div></div>
+        <div class="set-row"><div>CPU · GPU<small>${esc(S.state?.cpuName ?? '—')} · ${esc(S.state?.gpuName ?? '—')}</small></div></div>
+        <div class="set-row"><div>Log e impostazioni<small>%AppData%\\GameFans</small></div><button class="btn small" id="openLogs">Apri cartella</button></div>
+        <div class="set-row"><div>Progetto<small>Open source su GitHub · sensori via LibreHardwareMonitor</small></div><button class="btn small" id="openRepo">GitHub</button></div>
+      </div>
+    </div>`;
+  $$('[data-opt]', el).forEach(c => c.addEventListener('change', () => api.send('setOptions', { options: { [c.dataset.opt]: c.checked } })));
+  $$('[data-num]', el).forEach(c => c.addEventListener('change', () => api.send('setOptions', { options: { [c.dataset.num]: +c.value } })));
+  $('#openLogs').addEventListener('click', () => api.send('openLogs'));
+  $('#openRepo').addEventListener('click', () => api.send('openUrl', { url: S.app?.repo ?? 'https://github.com/marco-broccio/GameFans' }));
+  renderUpdate();
+}
+
+function renderUpdate() {
+  const u = S.update; if (!u) return;
+  const chip = $('#updateChip');
+  chip.classList.toggle('hidden', u.state !== 'ready');
+  chip.innerHTML = `⬆ Versione ${esc(u.available)} pronta<br><small>Clicca per riavviare</small>`;
+  chip.onclick = () => api.send('applyUpdate');
+
+  const card = $('#updCard'); if (!card) return;
+  const s = S.settings;
+  const txt = {
+    dev: 'Versione di sviluppo: gli aggiornamenti funzionano solo dopo l\'installazione da GitHub Releases.',
+    idle: 'Pronto a controllare.', checking: 'Controllo in corso…', uptodate: 'Stai usando l\'ultima versione.',
+    downloading: `Download della versione ${esc(u.available)}…`, ready: `Versione ${esc(u.available)} scaricata.`, error: 'Errore: ' + esc(u.error),
+  }[u.state];
+  card.innerHTML = `<h3>Aggiornamenti</h3>
+    <div class="set-row"><div>Versione installata <b class="num">${esc(u.current)}</b><small>${txt}</small></div>
+      ${u.state === 'ready' ? '<button class="btn primary" id="updApply">Riavvia e aggiorna</button>' : `<button class="btn" id="updCheck" ${u.state === 'dev' || u.state === 'checking' || u.state === 'downloading' ? 'disabled' : ''}>Controlla ora</button>`}</div>
+    ${u.state === 'downloading' ? `<div class="progress"><i style="width:${u.progress}%"></i></div>` : ''}
+    <div class="set-row"><div>Aggiornamenti automatici<small>Scarica in background e installa alla chiusura</small></div><label class="switch"><input type="checkbox" id="autoUpd" ${s?.autoUpdate ? 'checked' : ''}><span></span></label></div>`;
+  $('#updApply')?.addEventListener('click', () => api.send('applyUpdate'));
+  $('#updCheck')?.addEventListener('click', () => api.send('checkUpdate'));
+  $('#autoUpd')?.addEventListener('change', e => api.send('setOptions', { options: { autoUpdate: e.target.checked } }));
+}
+
+/* ================= toasts ================= */
+function toast(title, text, color, icon) {
+  const t = document.createElement('div');
+  t.className = 'toast';
+  t.style.setProperty('--tc', color);
+  t.innerHTML = `<div class="ti">${icon}</div><div><b>${esc(title)}</b><small>${esc(text)}</small></div>`;
+  $('#toasts').appendChild(t);
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 400); }, 3800);
+}
+let firstActive = true;
+function onActiveToast(a) {
+  if (firstActive) { firstActive = false; return; }
+  if (a.reason === 'game') toast(`${a.game} rilevato`, `Profilo ${a.profileName} attivo`, a.color, a.gameExe && S.icons[a.gameExe] ? `<img src="${S.icons[a.gameExe]}">` : ICONS.game);
+  else if (a.reason === 'failsafe') toast('Protezione termica', 'Ventole al 100%', '#ff4d5e', ICONS.fire);
+  else toast('Ritorno al desktop', a.profileId === 'bios' ? 'Ventole restituite al BIOS' : `Profilo ${a.profileName}`, a.color, ICONS.desk);
+}
+
+/* ================= browser preview mock ================= */
+const Mock = {
+  settings: null, t: 0, game: null,
+  start() {
+    this.settings = {
+      version: 1, defaultProfileId: 'bios', startWithWindows: false, minimizeToTray: true, autoUpdate: true, notifications: true,
+      rampUpPerSec: 10, rampDownPerSec: 3, failsafeCpu: 95, failsafeGpu: 87, gameExitDelaySec: 15, fanLabels: {}, fanGroups: {}, hiddenFans: [],
+      profiles: [
+        { id: 'bios', name: 'BIOS', color: '#8a94a6', builtIn: true, groups: {}, fans: {} },
+        { id: 'gaming', name: 'Gaming', color: '#ff2e88', builtIn: false, fans: {}, groups: { cpu: { mode: 'curve', fixed: 50, source: 'virtual/cpu', points: PRESETS['Bilanciata'].map(([t, p]) => ({ t, p })) }, case: { mode: 'curve', fixed: 50, source: 'virtual/max', points: PRESETS['Aggressiva'].map(([t, p]) => ({ t, p })) }, gpu: { mode: 'curve', fixed: 50, source: 'virtual/gpu', points: PRESETS['Bilanciata'].map(([t, p]) => ({ t, p })) } } },
+        { id: 'silent', name: 'Silenzioso', color: '#3ddc97', builtIn: false, fans: {}, groups: { cpu: { mode: 'curve', fixed: 50, source: 'virtual/cpu', points: PRESETS['Silenziosa'].map(([t, p]) => ({ t, p })) } } },
+        { id: 'max', name: 'Massima potenza', color: '#ffb020', builtIn: false, fans: {}, groups: { cpu: { mode: 'fixed', fixed: 100, source: 'virtual/cpu', points: [] }, case: { mode: 'fixed', fixed: 100, source: 'virtual/cpu', points: [] }, gpu: { mode: 'fixed', fixed: 100, source: 'virtual/cpu', points: [] } } },
+      ],
+      games: [{ exe: 'Le Mans Ultimate.exe', name: 'Le Mans Ultimate', profileId: 'gaming', enabled: true }],
+    };
+    setTimeout(() => {
+      onMessage({ type: 'app', data: { version: '0.1.0-preview', repo: 'https://github.com/marco-broccio/GameFans' } });
+      onMessage({ type: 'update', data: { current: '0.1.0', state: 'dev', progress: 0, installed: false } });
+      this.push();
+    }, 50);
+    setInterval(() => this.tick(), 1000);
+    this.tick();
+  },
+  push() { onMessage({ type: 'settings', data: { settings: clone(this.settings), icons: {} } }); },
+  tick() {
+    this.t++;
+    if (this.t % 20 === 10) { this.game = this.game ? null : this.settings.games[0]; }
+    const g = this.game, p = g ? this.settings.profiles.find(x => x.id === g.profileId) : this.settings.profiles.find(x => x.id === this.settings.defaultProfileId);
+    const cpuT = (g ? 68 : 46) + Math.sin(this.t / 3) * 4 + Math.random() * 2, gpuT = (g ? 66 : 40) + Math.cos(this.t / 4) * 3;
+    const ctl = p.id !== 'bios';
+    const names = ['Fan #1', 'Fan #2', 'Fan #3', 'Fan #4', 'Fan #5', 'Fan #6'];
+    const fans = names.map((n, i) => {
+      const id = `/lpc/it8689e/0/control/${i}`, grp = this.settings.fanGroups[id] ?? (i ? 'case' : 'cpu');
+      const pct = ctl ? Math.round(evalCurve(PRESETS['Bilanciata'].map(([t, p]) => ({ t, p })), cpuT)) : null;
+      return { id, name: this.settings.fanLabels[id] ?? (i ? 'Sistema ' + i : 'CPU Fan'), defaultName: n, hardware: 'ITE IT8689E', group: grp, hidden: this.settings.hiddenFans.includes(id),
+        rpm: i === 0 ? (ctl ? pct * 22 : 1100 + Math.random() * 40) : i < 3 ? (ctl ? pct * 15 : 800) : 0, percent: pct, controlled: ctl, hasTach: i < 3, min: 0, max: 100, mode: ctl ? 'curve' : 'bios' };
+    });
+    fans.push(...[1, 2].map(i => ({ id: `/gpu-nvidia/0/control/${i}`, name: 'GPU Ventola ' + i, defaultName: 'GPU Fan ' + i, hardware: 'NVIDIA GeForce RTX 5070 Ti', group: 'gpu', hidden: false,
+      rpm: g ? 1450 : 0, percent: ctl ? 45 : null, controlled: ctl, hasTach: true, min: 30, max: 100, mode: ctl ? 'curve' : 'bios' })));
+    onMessage({ type: 'state', data: {
+      hardwareOk: true, error: null, motherboard: 'Gigabyte B650 EAGLE', cpuName: 'AMD Ryzen 7 9850X3D', cpuTemp: cpuT, cpuLoad: g ? 55 : 6, cpuPower: g ? 88 : 32,
+      gpuName: 'NVIDIA GeForce RTX 5070 Ti', gpuTemp: gpuT, gpuHotspot: gpuT + 9, gpuLoad: g ? 96 : 3, gpuPower: g ? 270 : 22, fans,
+      sensors: [{ id: '/amdcpu/0/temperature/2', name: 'Core (Tctl/Tdie)', hardware: 'AMD Ryzen 7 9850X3D', kind: 'Cpu', value: cpuT }, { id: '/gpu-nvidia/0/temperature/0', name: 'GPU Core', hardware: 'NVIDIA GeForce RTX 5070 Ti', kind: 'GpuNvidia', value: gpuT }],
+      active: { profileId: p.id, profileName: p.name, color: p.color, reason: g ? 'game' : 'default', game: g?.name ?? null, gameExe: g?.exe ?? null },
+      runningGames: g ? [g.exe] : [], failsafe: false, conflictGcc: false, identify: null,
+    } });
+    if (this.t % 20 === 10) onMessage({ type: 'toast', data: { profileId: p.id, profileName: p.name, color: p.color, reason: g ? 'game' : 'default', game: g?.name, gameExe: g?.exe } });
+  },
+  handle(m) {
+    const s = this.settings;
+    switch (m.cmd) {
+      case 'saveProfile': { const i = s.profiles.findIndex(p => p.id === m.profile.id); i >= 0 ? s.profiles[i] = clone(m.profile) : s.profiles.push(clone(m.profile)); break; }
+      case 'deleteProfile': s.profiles = s.profiles.filter(p => p.id !== m.id); break;
+      case 'setDefaultProfile': s.defaultProfileId = m.id; break;
+      case 'saveGames': s.games = clone(m.games); break;
+      case 'setFan': if (m.label != null) s.fanLabels[m.id] = m.label; if (m.group) s.fanGroups[m.id] = m.group; if (m.hidden != null) { s.hiddenFans = s.hiddenFans.filter(x => x !== m.id); if (m.hidden) s.hiddenFans.push(m.id); } break;
+      case 'setOptions': Object.assign(s, m.options); break;
+      case 'scanSteam': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [{ appId: '2399420', name: 'Le Mans Ultimate', exes: [{ exe: 'Le Mans Ultimate.exe', path: 'C:\\x', size: 9e7 }], icon: null }] }), 600); return;
+      case 'runningApps': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [] }), 300); return;
+      case 'browseExe': onMessage({ type: 'reply', id: m.id, data: null }); return;
+      default: return;
+    }
+    this.push();
+  },
+};
+
+/* ================= boot ================= */
+render('dashboard');
+if (host) api.send('ready'); else Mock.start();

@@ -1,0 +1,66 @@
+name: Release
+
+# Pubblica una nuova versione: crea e pusha un tag (es. `git tag v0.2.0 && git push origin v0.2.0`)
+# oppure avvia il workflow a mano da GitHub > Actions > Release > Run workflow.
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versione (es. 0.2.0, senza la v)'
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    env:
+      VPK_VERSION: 1.2.161
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Determina versione
+        id: ver
+        shell: pwsh
+        run: |
+          $v = if ('${{ github.event_name }}' -eq 'workflow_dispatch') { '${{ inputs.version }}' } else { '${{ github.ref_name }}'.TrimStart('v') }
+          if ($v -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Versione non valida: $v" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: Publish
+        run: >
+          dotnet publish src/GameFans/GameFans.csproj -c Release -r win-x64 --self-contained true
+          -p:Version=${{ steps.ver.outputs.version }} -p:PublishReadyToRun=true -o publish
+
+      - name: Installa vpk
+        run: dotnet tool install -g vpk --version ${{ env.VPK_VERSION }}
+
+      - name: Scarica release precedente (per i delta)
+        continue-on-error: true
+        run: vpk download github --repoUrl ${{ github.server_url }}/${{ github.repository }} --token ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pacchetto Velopack
+        run: >
+          vpk pack --packId GameFans --packVersion ${{ steps.ver.outputs.version }}
+          --packDir publish --mainExe GameFans.exe --icon src/GameFans/app.ico
+          --packTitle GameFans --packAuthors "Marco Broccio"
+          --releaseNotes CHANGELOG.md
+
+      - name: Pubblica su GitHub Releases
+        run: >
+          vpk upload github --repoUrl ${{ github.server_url }}/${{ github.repository }}
+          --token ${{ secrets.GITHUB_TOKEN }} --publish
+          --releaseName "GameFans ${{ steps.ver.outputs.version }}" --tag v${{ steps.ver.outputs.version }}

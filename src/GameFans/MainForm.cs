@@ -1,0 +1,455 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text.Json;
+using GameFans.Core;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+namespace GameFans;
+
+public sealed class MainForm : Form
+{
+    private readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(10, 12, 20) };
+    private readonly NotifyIcon _tray = new();
+    private readonly ContextMenuStrip _trayMenu = new();
+    private readonly SettingsStore _store;
+    private readonly FanEngine _engine;
+    private readonly Updater _updater = new();
+    private readonly System.Windows.Forms.Timer _updateTimer = new() { Interval = 6 * 60 * 60 * 1000 };
+    private bool _webReady;
+    private bool _exiting;
+    private readonly bool _startHidden;
+
+    public MainForm(bool startHidden)
+    {
+        _startHidden = startHidden;
+        Text = "GameFans";
+        Icon = LoadIcon();
+        MinimumSize = new Size(1080, 700);
+        Size = new Size(1360, 860);
+        StartPosition = FormStartPosition.CenterScreen;
+        BackColor = Color.FromArgb(10, 12, 20);
+        Controls.Add(_web);
+
+        _store = new SettingsStore();
+        _store.Load();
+        _engine = new FanEngine(_store);
+        _engine.StateUpdated += s => { if (_webReady && Visible && WindowState != FormWindowState.Minimized) Send("state", s); };
+        _engine.ActiveChanged += OnActiveChanged;
+        _updater.Changed += s => Ui(() =>
+        {
+            Send("update", s);
+            if (s.State == "ready" && _store.Current.Notifications)
+                _tray.ShowBalloonTip(4000, "GameFans", $"Aggiornamento {s.Available} pronto: verrà installato alla chiusura.", ToolTipIcon.Info);
+        });
+
+        SetupTray();
+        _engine.Start();
+
+        _updateTimer.Tick += async (_, _) => { if (_store.Current.AutoUpdate) await _updater.CheckAndDownloadAsync(); };
+        _updateTimer.Start();
+
+        var firstCheck = new System.Windows.Forms.Timer { Interval = 8000 };
+        firstCheck.Tick += async (_, _) =>
+        {
+            firstCheck.Stop();
+            firstCheck.Dispose();
+            if (_store.Current.AutoUpdate) await _updater.CheckAndDownloadAsync();
+        };
+        firstCheck.Start();
+    }
+
+    private static Icon LoadIcon()
+    {
+        using var s = typeof(MainForm).Assembly.GetManifestResourceStream("GameFans.app.ico");
+        return s != null ? new Icon(s) : SystemIcons.Application;
+    }
+
+    protected override void SetVisibleCore(bool value)
+    {
+        // Start in the tray when launched at logon.
+        if (_startHidden && !IsHandleCreated)
+        {
+            CreateHandle();
+            value = false;
+            _ = InitWebAsync();
+        }
+        base.SetVisibleCore(value);
+    }
+
+    protected override async void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        DarkTitleBar();
+        if (!_startHidden) await InitWebAsync();
+    }
+
+
+    private Task? _initTask;
+    private Task InitWebAsync() => _initTask ??= InitWebCoreAsync();
+
+    private async Task InitWebCoreAsync()
+    {
+        try
+        {
+            var dataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "GameFans.WebView2");
+            var env = await CoreWebView2Environment.CreateAsync(null, dataDir);
+            await _web.EnsureCoreWebView2Async(env);
+            var core = _web.CoreWebView2;
+            core.Settings.AreDefaultContextMenusEnabled = false;
+            core.Settings.IsZoomControlEnabled = false;
+            core.Settings.IsStatusBarEnabled = false;
+#if !DEBUG
+            core.Settings.AreDevToolsEnabled = false;
+            core.Settings.AreBrowserAcceleratorKeysEnabled = false;
+#endif
+            core.SetVirtualHostNameToFolderMapping("app.gamefans", Path.Combine(AppContext.BaseDirectory, "wwwroot"),
+                CoreWebView2HostResourceAccessKind.DenyCors);
+            core.WebMessageReceived += OnWebMessage;
+            core.NewWindowRequested += (_, a) => { a.Handled = true; OpenUrl(a.Uri); };
+            core.Navigate("https://app.gamefans/index.html");
+        }
+        catch (Exception ex)
+        {
+            Log.Write("WebView2: " + ex);
+            MessageBox.Show("Impossibile avviare l'interfaccia (WebView2): " + ex.Message, "GameFans", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+    }
+
+    // ---------- messaging ----------
+
+    private void Ui(Action a)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        if (InvokeRequired) BeginInvoke(a); else a();
+    }
+
+    private void Send(string type, object? data, string? id = null)
+    {
+        var json = JsonSerializer.Serialize(new { type, id, data }, Json.Options);
+        Ui(() => { if (_webReady) _web.CoreWebView2?.PostWebMessageAsJson(json); });
+    }
+
+    private void SendSettings()
+    {
+        // Must run on engine thread (settings are owned by it).
+        var s = _store.Current;
+        var icons = s.Games.ToDictionary(g => g.Exe, g => IconCache.Get(g.Path), StringComparer.OrdinalIgnoreCase);
+        var json = JsonSerializer.Serialize(new { type = "settings", data = new { settings = s, icons } }, Json.Options);
+        Ui(() =>
+        {
+            if (_webReady) _web.CoreWebView2?.PostWebMessageAsJson(json);
+            RebuildTrayMenu();
+        });
+    }
+
+    private void Mutate(Action<AppSettings> change)
+    {
+        _engine.Post(() =>
+        {
+            change(_store.Current);
+            _store.Save();
+            SendSettings();
+        });
+    }
+
+    private async void OnWebMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    {
+        JsonElement msg;
+        try { msg = JsonDocument.Parse(e.WebMessageAsJson).RootElement; }
+        catch { return; }
+        var cmd = msg.GetProperty("cmd").GetString();
+        var id = msg.TryGetProperty("id", out var idEl) ? idEl.GetString() : null;
+        JsonElement P(string name) => msg.GetProperty(name);
+
+        try
+        {
+            switch (cmd)
+            {
+                case "ready":
+                    _webReady = true;
+                    Send("app", new { version = _updater.CurrentVersion, repo = Updater.RepoUrl, admin = Elevation.IsAdmin(), driver = Driver.PawnIoInstalled() });
+                    Send("update", _updater.Status);
+                    _engine.Post(SendSettings);
+                    break;
+
+                case "saveProfile":
+                    var prof = Json.Deserialize<Profile>(P("profile"))!;
+                    Mutate(s =>
+                    {
+                        var i = s.Profiles.FindIndex(p => p.Id == prof.Id);
+                        if (i >= 0)
+                        {
+                            if (s.Profiles[i].BuiltIn) return;
+                            s.Profiles[i] = prof;
+                        }
+                        else s.Profiles.Add(prof);
+                    });
+                    break;
+
+                case "deleteProfile":
+                    var delId = P("id").GetString();
+                    Mutate(s =>
+                    {
+                        if (s.Profiles.FirstOrDefault(p => p.Id == delId) is { BuiltIn: false } p) s.Profiles.Remove(p);
+                        if (s.DefaultProfileId == delId) s.DefaultProfileId = "bios";
+                        foreach (var g in s.Games.Where(g => g.ProfileId == delId)) g.ProfileId = "bios";
+                    });
+                    break;
+
+                case "setDefaultProfile":
+                    var defId = P("id").GetString()!;
+                    Mutate(s => { if (s.Profiles.Any(p => p.Id == defId)) s.DefaultProfileId = defId; });
+                    break;
+
+                case "saveGames":
+                    var games = Json.Deserialize<List<GameBinding>>(P("games"))!;
+                    Mutate(s => s.Games = games.Where(g => !string.IsNullOrWhiteSpace(g.Exe)).ToList());
+                    break;
+
+                case "setFan":
+                    var fanId = P("id").GetString()!;
+                    Mutate(s =>
+                    {
+                        if (msg.TryGetProperty("label", out var l))
+                        {
+                            var label = l.GetString()?.Trim();
+                            if (string.IsNullOrEmpty(label)) s.FanLabels.Remove(fanId); else s.FanLabels[fanId] = label;
+                        }
+                        if (msg.TryGetProperty("group", out var g)) s.FanGroups[fanId] = g.GetString()!;
+                        if (msg.TryGetProperty("hidden", out var h))
+                        {
+                            s.HiddenFans.Remove(fanId);
+                            if (h.GetBoolean()) s.HiddenFans.Add(fanId);
+                        }
+                    });
+                    break;
+
+                case "setOptions":
+                    var o = P("options");
+                    Mutate(s =>
+                    {
+                        foreach (var prop in o.EnumerateObject())
+                        {
+                            switch (prop.Name)
+                            {
+                                case "minimizeToTray": s.MinimizeToTray = prop.Value.GetBoolean(); break;
+                                case "autoUpdate": s.AutoUpdate = prop.Value.GetBoolean(); break;
+                                case "notifications": s.Notifications = prop.Value.GetBoolean(); break;
+                                case "rampUpPerSec": s.RampUpPerSec = Math.Clamp(prop.Value.GetDouble(), 1, 100); break;
+                                case "rampDownPerSec": s.RampDownPerSec = Math.Clamp(prop.Value.GetDouble(), 1, 100); break;
+                                case "failsafeCpu": s.FailsafeCpu = Math.Clamp(prop.Value.GetDouble(), 70, 105); break;
+                                case "failsafeGpu": s.FailsafeGpu = Math.Clamp(prop.Value.GetDouble(), 65, 95); break;
+                                case "gameExitDelaySec": s.GameExitDelaySec = Math.Clamp(prop.Value.GetInt32(), 0, 300); break;
+                                case "startWithWindows":
+                                    var want = prop.Value.GetBoolean();
+                                    s.StartWithWindows = Autostart.Set(want) ? want : s.StartWithWindows;
+                                    break;
+                            }
+                        }
+                    });
+                    break;
+
+                case "identify":
+                    _engine.Identify(P("id").GetString()!);
+                    break;
+
+                case "scanSteam":
+                    Send("reply", await Task.Run(GameDiscovery.ScanSteam), id);
+                    break;
+
+                case "runningApps":
+                    Send("reply", await Task.Run(GameDiscovery.RunningApps), id);
+                    break;
+
+                case "browseExe":
+                    using (var dlg = new OpenFileDialog { Filter = "Eseguibili (*.exe)|*.exe", Title = "Seleziona l'eseguibile del gioco" })
+                    {
+                        if (dlg.ShowDialog(this) == DialogResult.OK)
+                        {
+                            var path = dlg.FileName;
+                            var name = FileVersionInfo.GetVersionInfo(path).ProductName;
+                            if (string.IsNullOrWhiteSpace(name)) name = Path.GetFileNameWithoutExtension(path);
+                            Send("reply", new { exe = Path.GetFileName(path), path, name, icon = IconCache.Get(path) }, id);
+                        }
+                        else Send("reply", null, id);
+                    }
+                    break;
+
+                case "checkUpdate":
+                    await _updater.CheckAndDownloadAsync();
+                    break;
+
+                case "applyUpdate":
+                    ExitApp(applyUpdateNow: true);
+                    break;
+
+                case "installDriver":
+                    if (await Driver.InstallAsync()) Restart();
+                    else Send("app", new { version = _updater.CurrentVersion, repo = Updater.RepoUrl, admin = Elevation.IsAdmin(), driver = false });
+                    break;
+
+                case "openLogs":
+                    Process.Start(new ProcessStartInfo(SettingsStore.Dir) { UseShellExecute = true });
+                    break;
+
+                case "openUrl":
+                    OpenUrl(P("url").GetString());
+                    break;
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Write($"Comando UI '{cmd}' fallito: {ex}");
+            if (id != null) Send("reply", null, id);
+        }
+    }
+
+    private static void OpenUrl(string? url)
+    {
+        if (url != null && url.StartsWith("https://github.com/marco-broccio/GameFans", StringComparison.OrdinalIgnoreCase))
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+    }
+
+    private void OnActiveChanged(ActiveInfo a, bool byGame)
+    {
+        Ui(() =>
+        {
+            _tray.Text = Trunc($"GameFans · {a.ProfileName}" + (a.Game != null ? $" ({a.Game})" : ""), 63);
+            if (!_store.Current.Notifications) return;
+            if (a.Reason == "failsafe")
+                _tray.ShowBalloonTip(5000, "GameFans · Protezione termica", "Temperatura critica: ventole al 100%.", ToolTipIcon.Warning);
+            else if (byGame && a.Game != null)
+                _tray.ShowBalloonTip(3000, $"{a.Game} rilevato", $"Profilo attivo: {a.ProfileName}", ToolTipIcon.Info);
+        });
+        Send("toast", a);
+    }
+
+    private static string Trunc(string s, int n) => s.Length <= n ? s : s[..(n - 1)] + "…";
+
+    // ---------- tray ----------
+
+    private void SetupTray()
+    {
+        _tray.Icon = Icon;
+        _tray.Text = "GameFans";
+        _tray.Visible = true;
+        _tray.ContextMenuStrip = _trayMenu;
+        _tray.DoubleClick += (_, _) => ShowWindow();
+        _trayMenu.Renderer = new ToolStripProfessionalRenderer(new DarkColors());
+        _trayMenu.ForeColor = Color.White;
+        RebuildTrayMenu();
+    }
+
+    private void RebuildTrayMenu()
+    {
+        _trayMenu.Items.Clear();
+        _trayMenu.Items.Add("Apri GameFans", null, (_, _) => ShowWindow()).Font = new Font(_trayMenu.Font, FontStyle.Bold);
+        _trayMenu.Items.Add(new ToolStripSeparator());
+        var header = new ToolStripMenuItem("Profilo predefinito") { Enabled = false };
+        _trayMenu.Items.Add(header);
+        foreach (var p in _store.Current.Profiles.ToList())
+        {
+            var pid = p.Id;
+            var item = new ToolStripMenuItem(p.Name) { Checked = _store.Current.DefaultProfileId == pid };
+            item.Click += (_, _) => Mutate(s => s.DefaultProfileId = pid);
+            _trayMenu.Items.Add(item);
+        }
+        _trayMenu.Items.Add(new ToolStripSeparator());
+        _trayMenu.Items.Add("Esci (ventole al BIOS)", null, (_, _) => ExitApp(false));
+    }
+
+    private void ShowWindow()
+    {
+        _ = InitWebAsync();
+        Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+    }
+
+    public void BringToFrontFromOtherInstance() => Ui(ShowWindow);
+
+    protected override void OnFormClosing(FormClosingEventArgs e)
+    {
+        if (!_exiting && e.CloseReason == CloseReason.UserClosing && _store.Current.MinimizeToTray)
+        {
+            e.Cancel = true;
+            Hide();
+            return;
+        }
+        Shutdown(false);
+        base.OnFormClosing(e);
+    }
+
+    private void ExitApp(bool applyUpdateNow)
+    {
+        _exiting = true;
+        Shutdown(applyUpdateNow);
+        Application.Exit();
+    }
+
+    private void Restart()
+    {
+        _exiting = true;
+        Shutdown(false);
+        Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--restart") { UseShellExecute = true });
+        Application.Exit();
+    }
+
+    private bool _shutdown;
+    private void Shutdown(bool applyUpdateNow)
+    {
+        if (_shutdown) return;
+        _shutdown = true;
+        _tray.Visible = false;
+        _engine.Dispose(); // releases every fan back to BIOS control
+        if (_updater.HasPending)
+        {
+            if (applyUpdateNow) _updater.ApplyAndRestart();
+            else if (_store.Current.AutoUpdate) _updater.ApplyOnExit();
+        }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _tray.Dispose();
+            _trayMenu.Dispose();
+            _updateTimer.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+
+    // ---------- window chrome ----------
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+
+    private void DarkTitleBar()
+    {
+        int on = 1;
+        DwmSetWindowAttribute(Handle, 20, ref on, sizeof(int));          // immersive dark mode
+        int caption = 0x00140C0A;                                          // BGR of #0A0C14
+        DwmSetWindowAttribute(Handle, 35, ref caption, sizeof(int));     // caption color (Win11)
+        int backdrop = 2;
+        DwmSetWindowAttribute(Handle, 38, ref backdrop, sizeof(int));    // Mica
+    }
+
+    private sealed class DarkColors : ProfessionalColorTable
+    {
+        private static readonly Color Bg = Color.FromArgb(20, 23, 34);
+        private static readonly Color Hi = Color.FromArgb(40, 46, 70);
+        public override Color ToolStripDropDownBackground => Bg;
+        public override Color ImageMarginGradientBegin => Bg;
+        public override Color ImageMarginGradientMiddle => Bg;
+        public override Color ImageMarginGradientEnd => Bg;
+        public override Color MenuItemSelected => Hi;
+        public override Color MenuItemBorder => Hi;
+        public override Color MenuBorder => Color.FromArgb(50, 56, 80);
+        public override Color SeparatorDark => Color.FromArgb(50, 56, 80);
+        public override Color SeparatorLight => Bg;
+        public override Color CheckBackground => Color.FromArgb(0, 120, 140);
+        public override Color CheckSelectedBackground => Color.FromArgb(0, 150, 170);
+    }
+}

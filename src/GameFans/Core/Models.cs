@@ -1,0 +1,128 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace GameFans.Core;
+
+public enum FanMode { Bios, Fixed, Curve }
+
+public sealed class CurvePoint
+{
+    public double T { get; set; }
+    public double P { get; set; }
+    public CurvePoint() { }
+    public CurvePoint(double t, double p) { T = t; P = p; }
+}
+
+public sealed class FanRule
+{
+    public FanMode Mode { get; set; } = FanMode.Bios;
+    public double Fixed { get; set; } = 50;
+    /// <summary>Sensor identifier or virtual source (virtual/cpu, virtual/gpu, virtual/max).</summary>
+    public string Source { get; set; } = "virtual/cpu";
+    public List<CurvePoint> Points { get; set; } = new();
+
+    public static FanRule Curve(string source, params (double t, double p)[] pts) => new()
+    {
+        Mode = FanMode.Curve,
+        Source = source,
+        Points = pts.Select(x => new CurvePoint(x.t, x.p)).ToList()
+    };
+
+    public static FanRule FixedAt(double pct) => new() { Mode = FanMode.Fixed, Fixed = pct };
+}
+
+public sealed class Profile
+{
+    public string Id { get; set; } = Guid.NewGuid().ToString("N")[..8];
+    public string Name { get; set; } = "Nuovo profilo";
+    public string Color { get; set; } = "#00e5ff";
+    public bool BuiltIn { get; set; }
+    /// <summary>Rules for fan groups: cpu, case, gpu.</summary>
+    public Dictionary<string, FanRule> Groups { get; set; } = new();
+    /// <summary>Per-fan overrides keyed by control identifier.</summary>
+    public Dictionary<string, FanRule> Fans { get; set; } = new();
+}
+
+public sealed class GameBinding
+{
+    public string Exe { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string ProfileId { get; set; } = "gaming";
+    public bool Enabled { get; set; } = true;
+    public string? Path { get; set; }
+}
+
+public sealed class AppSettings
+{
+    public int Version { get; set; } = 1;
+    public List<Profile> Profiles { get; set; } = new();
+    public List<GameBinding> Games { get; set; } = new();
+    public Dictionary<string, string> FanLabels { get; set; } = new();
+    public Dictionary<string, string> FanGroups { get; set; } = new();
+    public List<string> HiddenFans { get; set; } = new();
+    /// <summary>Profile used when no game is running. "bios" = leave fans to the BIOS.</summary>
+    public string DefaultProfileId { get; set; } = "bios";
+    public bool StartWithWindows { get; set; }
+    public bool MinimizeToTray { get; set; } = true;
+    public bool AutoUpdate { get; set; } = true;
+    public bool Notifications { get; set; } = true;
+    public double RampUpPerSec { get; set; } = 10;
+    public double RampDownPerSec { get; set; } = 3;
+    public double FailsafeCpu { get; set; } = 95;
+    public double FailsafeGpu { get; set; } = 87;
+    public int GameExitDelaySec { get; set; } = 15;
+
+    public static AppSettings CreateDefault()
+    {
+        var s = new AppSettings();
+        s.Profiles.Add(new Profile { Id = "bios", Name = "BIOS", Color = "#8a94a6", BuiltIn = true });
+        s.Profiles.Add(new Profile
+        {
+            Id = "gaming", Name = "Gaming", Color = "#ff2e88",
+            Groups =
+            {
+                ["cpu"] = FanRule.Curve("virtual/cpu", (40, 35), (60, 50), (72, 70), (82, 90), (90, 100)),
+                ["case"] = FanRule.Curve("virtual/max", (40, 40), (60, 55), (72, 75), (82, 100)),
+                ["gpu"] = FanRule.Curve("virtual/gpu", (40, 30), (55, 45), (65, 60), (75, 80), (83, 100)),
+            }
+        });
+        s.Profiles.Add(new Profile
+        {
+            Id = "silent", Name = "Silenzioso", Color = "#3ddc97",
+            Groups =
+            {
+                ["cpu"] = FanRule.Curve("virtual/cpu", (45, 25), (65, 35), (78, 55), (88, 85), (93, 100)),
+                ["case"] = FanRule.Curve("virtual/max", (45, 25), (65, 35), (80, 60), (88, 100)),
+                ["gpu"] = FanRule.Curve("virtual/gpu", (50, 30), (65, 40), (75, 60), (83, 100)),
+            }
+        });
+        s.Profiles.Add(new Profile
+        {
+            Id = "max", Name = "Massima potenza", Color = "#ffb020",
+            Groups =
+            {
+                ["cpu"] = FanRule.FixedAt(100),
+                ["case"] = FanRule.FixedAt(100),
+                ["gpu"] = FanRule.FixedAt(100),
+            }
+        });
+        return s;
+    }
+}
+
+public static class Json
+{
+    public static readonly JsonSerializerOptions Options = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DictionaryKeyPolicy = null,
+        WriteIndented = false,
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+        DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+    };
+
+    public static readonly JsonSerializerOptions Pretty = new(Options) { WriteIndented = true };
+
+    public static string Serialize<T>(T value) => JsonSerializer.Serialize(value, Options);
+    public static T? Deserialize<T>(JsonElement el) => el.Deserialize<T>(Options);
+}
