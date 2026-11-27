@@ -7,6 +7,9 @@ using Microsoft.Diagnostics.Tracing.Session;
 namespace GameFans.Core;
 
 /// <param name="FrameTimes">Time between consecutive frames (ms), oldest first, last few seconds.</param>
+/// <summary>A frame that took much longer than the ones around it.</summary>
+public sealed record FrameSpike(int Pid, DateTime When, double FrameMs, double TypicalMs);
+
 public sealed record FpsReading(int Pid, string Process, double Current, double Min, double FrameTimeMs, double[] FrameTimes);
 
 /// <summary>
@@ -31,6 +34,11 @@ public sealed class FpsMonitor : IDisposable
         /// <summary>Longer history for the frame-time graph.</summary>
         public readonly Queue<double> History = new();
         public long LastArrival;
+
+        // Running "typical frame time" (median of the last 120 frames) for spike detection.
+        public readonly double[] Ring = new double[120];
+        public int RingCount, RingPos, SinceMedian;
+        public double Median, LastFrameMs;
         public double Min = double.MaxValue;
         public long LastSample;
         public long MinFrom = Stopwatch.GetTimestamp() + 5 * Stopwatch.Frequency;
@@ -92,6 +100,38 @@ public sealed class FpsMonitor : IDisposable
             while (c.Frames.Count > 0 && latest - c.Frames.Peek() > WindowMs) c.Frames.Dequeue();
             c.History.Enqueue(latest);
             while (c.History.Count > 0 && latest - c.History.Peek() > HistoryMs) c.History.Dequeue();
+            DetectSpike(c, e.ProcessID, latest, e.TimeStamp);
+        }
+    }
+
+    private readonly ConcurrentQueue<FrameSpike> _spikes = new();
+
+    /// <summary>Frames much slower than the typical one, oldest first.</summary>
+    public bool TryTakeSpike(out FrameSpike spike) => _spikes.TryDequeue(out spike!);
+
+    private void DetectSpike(Counter c, int pid, double frameMs, DateTime when)
+    {
+        if (c.LastFrameMs <= 0) { c.LastFrameMs = frameMs; return; }
+        var interval = frameMs - c.LastFrameMs;
+        c.LastFrameMs = frameMs;
+        if (interval <= 0) return;
+
+        c.Ring[c.RingPos] = interval;
+        c.RingPos = (c.RingPos + 1) % c.Ring.Length;
+        c.RingCount = Math.Min(c.RingCount + 1, c.Ring.Length);
+        if (++c.SinceMedian >= 30 || c.Median == 0)
+        {
+            c.SinceMedian = 0;
+            var tmp = c.Ring.Take(c.RingCount).OrderBy(v => v).ToArray();
+            c.Median = tmp[tmp.Length / 2];
+        }
+        // Needs a stable baseline first. A spike is clearly visible: more than 2.2x the typical
+        // frame and at least 8 ms longer. Pauses longer than 10 s are not stutters (menus, alt-tab).
+        if (c.RingCount < 60 || c.Median <= 0) return;
+        if (interval > c.Median * 2.2 && interval - c.Median > 8 && interval < 10_000)
+        {
+            _spikes.Enqueue(new FrameSpike(pid, when, interval, c.Median));
+            while (_spikes.Count > 500) _spikes.TryDequeue(out _);
         }
     }
 
@@ -209,7 +249,7 @@ public sealed class FpsMonitor : IDisposable
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
 
-    private static int ForegroundPid()
+    public static int ForegroundPid()
     {
         var h = GetForegroundWindow();
         if (h == IntPtr.Zero) return 0;

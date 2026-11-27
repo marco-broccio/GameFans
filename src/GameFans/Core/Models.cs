@@ -73,6 +73,8 @@ public sealed class AppSettings
     public int GameExitDelaySec { get; set; } = 15;
     /// <summary>Power supply efficiency in % used to estimate the power drawn from the wall.</summary>
     public int PsuEfficiency { get; set; } = 90;
+    /// <summary>Detect stutters and FPS drops during games and log their likely cause.</summary>
+    public bool StutterLog { get; set; } = true;
     public OverlaySettings Overlay { get; set; } = new();
     public RgbSettings Rgb { get; set; } = new();
 

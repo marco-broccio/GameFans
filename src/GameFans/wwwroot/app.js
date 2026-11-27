@@ -61,6 +61,10 @@ function onMessage(m) {
       if (changed && S.page === 'rgb') renderRgb();
       break;
     }
+    case 'stutter':
+      (S.stutters ??= []).unshift(m.data);
+      renderStutterSummary();
+      break;
     case 'overlayPreview': S.ovImage = m.data; if (S.page === 'overlay') updateOverlayPreview(); break;
     case 'fps': S.fps = m.data; if (S.page === 'overlay') updateOverlayPreview(); break;
     case 'reply': { const r = pending.get(m.id); if (r) { pending.delete(m.id); r(m.data); } break; }
@@ -773,6 +777,7 @@ function addGame({ exe, name, path, profileId }) {
 }
 
 function modal(html) {
+  $('#modalBody').classList.remove('wide');
   $('#modalBody').innerHTML = html + `<div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" id="modalClose">Chiudi</button></div>`;
   $('#modal').classList.remove('hidden');
   $('#modalClose').addEventListener('click', closeModal);
@@ -1009,6 +1014,93 @@ function rgbPreviewFrame(now) {
 }
 requestAnimationFrame(rgbPreviewFrame);
 
+/* ================= stutter log ================= */
+async function loadStutters() {
+  S.stutters = await api.request('stutterLog') ?? [];
+  renderStutterSummary();
+}
+
+function stutterTime(iso) {
+  const d = new Date(iso), today = new Date();
+  const time = d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  return d.toDateString() === today.toDateString() ? time : d.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit' }) + ' ' + time;
+}
+
+function renderStutterSummary() {
+  const box = $('#stutterSummary'); if (!box) return;
+  const list = S.stutters ?? [];
+  if (!list.length) {
+    box.innerHTML = `<div class="fan-sub">Nessuno scatto registrato. Gioca normalmente: qui comparirà ogni problema rilevato con la sua causa probabile.</div>`;
+    return;
+  }
+  // Most frequent causes, ignoring "no evident cause".
+  const counts = {};
+  for (const e of list) for (const c of e.causes.slice(0, 1)) counts[c.title] = (counts[c.title] ?? 0) + 1;
+  const top = Object.entries(counts).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  const last = list[0];
+  box.innerHTML = `
+    <div class="stutter-stats">
+      <div class="stat"><small>Eventi registrati</small><b class="num">${list.length}</b></div>
+      <div class="stat"><small>Scatti</small><b class="num">${list.filter(e => e.kind === 'stutter').reduce((a, e) => a + e.count, 0)}</b></div>
+      <div class="stat"><small>Cali di FPS</small><b class="num">${list.filter(e => e.kind === 'drop').length}</b></div>
+      <div class="stat"><small>Causa più frequente</small><b style="font-size:14px">${esc(top[0]?.[0] ?? '—')}</b></div>
+    </div>
+    <div class="row" style="justify-content:space-between;margin-top:14px">
+      <span class="fan-sub">Ultimo: ${stutterTime(last.when)} · ${esc(last.game)} · ${esc(last.summary)}</span>
+      <button class="btn primary small" id="openStutterLog">Apri registro</button>
+    </div>`;
+  $('#openStutterLog').addEventListener('click', openStutterLog);
+}
+
+function stutterRow(e) {
+  const sn = e.snapshot ?? {};
+  const kv = (l, v) => v == null || v === '' ? '' : `<div><small>${l}</small><b>${v}</b></div>`;
+  const f = (v, d = 0) => v == null ? null : Number(v).toFixed(d);
+  return `<div class="stutter-row ${e.kind}">
+    <div class="stutter-row-head" data-toggle>
+      <span class="stutter-kind">${e.kind === 'drop' ? 'Calo FPS' : e.count > 1 ? `${e.count} scatti` : 'Scatto'}</span>
+      <div class="stutter-main"><b>${esc(e.summary)}</b><small>${stutterTime(e.when)} · ${esc(e.game)}</small></div>
+      <div class="stutter-causes">${e.causes.map((c, i) => `<span class="cause ${i === 0 ? 'primary' : ''}">${esc(c.title)}</span>`).join('')}</div>
+    </div>
+    <div class="stutter-detail">
+      ${e.causes.map(c => `<p><b>${esc(c.title)}.</b> ${esc(c.detail)}</p>`).join('')}
+      <div class="stutter-snap">
+        ${kv('FPS', f(sn.fps))}${kv('GPU', sn.gpuLoad != null ? f(sn.gpuLoad) + '%' : null)}${kv('CPU', sn.cpuLoad != null ? f(sn.cpuLoad) + '%' : null)}
+        ${kv('Core CPU più carico', sn.cpuMaxCore != null ? f(sn.cpuMaxCore) + '%' : null)}
+        ${kv('Temp. GPU', sn.gpuTemp != null ? f(sn.gpuTemp) + '°' : null)}${kv('Temp. CPU', sn.cpuTemp != null ? f(sn.cpuTemp) + '°' : null)}
+        ${kv('Freq. GPU', sn.gpuClock != null ? f(sn.gpuClock) + ' MHz' : null)}${kv('Freq. CPU', sn.cpuClock != null ? f(sn.cpuClock) + ' MHz' : null)}
+        ${kv('VRAM', sn.vramUsedMb != null ? f(sn.vramUsedMb) + (sn.vramTotalMb ? ' / ' + f(sn.vramTotalMb) : '') + ' MB' : null)}
+        ${kv('RAM', sn.ramUsedGb != null ? f(sn.ramUsedGb, 1) + (sn.ramTotalGb ? ' / ' + f(sn.ramTotalGb, 1) : '') + ' GB' : null)}
+        ${kv('Disco', sn.diskActivity != null ? f(sn.diskActivity) + '%' + (sn.disk ? ' · ' + esc(sn.disk) : '') : null)}
+        ${kv('Processo più attivo', sn.topProcess ? esc(sn.topProcess) + ' · ' + f(sn.topProcessCpu, 1) + '%' : null)}
+      </div>
+    </div>
+  </div>`;
+}
+
+function openStutterLog() {
+  const list = S.stutters ?? [];
+  modal(`<div class="row" style="justify-content:space-between"><div><h3>Registro scatti e cali</h3>
+      <p class="subtitle" style="margin:0">Clicca un evento per vedere i dettagli e i valori dei sensori in quel momento.</p></div>
+      <div class="row"><select id="stutterFilter"><option value="all">Tutti</option><option value="stutter">Solo scatti</option><option value="drop">Solo cali</option></select>
+      <button class="btn small danger" id="clearStutters">${ICONS.trash}Svuota</button></div></div>
+    <div class="list" id="stutterList">${list.map(stutterRow).join('') || '<div class="empty">Nessun evento.</div>'}</div>`);
+  $('#modalBody').classList.add('wide');
+  const bind = () => $$('#stutterList [data-toggle]').forEach(h => h.addEventListener('click', () => h.parentElement.classList.toggle('open')));
+  bind();
+  $('#stutterFilter').addEventListener('change', e => {
+    const k = e.target.value;
+    $('#stutterList').innerHTML = list.filter(x => k === 'all' || x.kind === k).map(stutterRow).join('') || '<div class="empty">Nessun evento.</div>';
+    bind();
+  });
+  $('#clearStutters').addEventListener('click', async () => {
+    if (!confirm('Svuotare il registro di scatti e cali?')) return;
+    await api.request('clearStutters');
+    S.stutters = [];
+    closeModal();
+  });
+}
+
 /* ================= overlay ================= */
 const OV_GROUPS = [
   ['GPU', '#ff4696', [['showGpuLoad', 'Utilizzo %'], ['showGpuTemp', 'Temperatura'], ['showVram', 'VRAM usata'], ['showGpuClock', 'Frequenza'], ['showGpuMemClock', 'Freq. memoria'], ['showGpuPower', 'Potenza (W e %)'], ['showGpuFan', 'Ventola %']]],
@@ -1038,6 +1130,13 @@ function renderOverlay() {
     <div class="glass card reveal ov-stage">
       <div class="ov-scene"><div class="ov-preview" id="ovPreview"></div></div>
       <div class="ov-status" id="ovStatus"></div>
+    </div>
+    <div class="glass card reveal stutter-card" style="margin-top:18px">
+      <div class="stutter-head">
+        <div><h3>Scatti e cali di FPS</h3><p class="fan-sub" style="margin:0">Durante i giochi GameFans riconosce scatti e cali e cerca di capirne la causa (disco, programmi in background, temperatura, VRAM, CPU o GPU al limite…).</p></div>
+        <label class="switch"><input type="checkbox" id="stutterOn" ${s.stutterLog !== false ? 'checked' : ''}><span></span></label>
+      </div>
+      <div class="stutter-summary" id="stutterSummary"><div class="spinner" style="margin:10px auto"></div></div>
     </div>
     <div class="set-grid" style="margin-top:18px">
       <div class="glass card reveal" style="animation-delay:.05s">
@@ -1086,6 +1185,8 @@ function renderOverlay() {
     $(`[data-ovv="${r.dataset.ovr}"]`, el).textContent = r.value + r.dataset.unit;
     sendOverlay({ [r.dataset.ovr]: +r.value });
   }));
+  $('#stutterOn').addEventListener('change', e => { s.stutterLog = e.target.checked; api.send('setOptions', { options: { stutterLog: e.target.checked } }); });
+  loadStutters();
   $('#ovResetMin').addEventListener('click', () => { api.send('resetFpsMin'); toast('FPS minimo azzerato', 'Si riparte dal valore attuale', '#00e5ff', ICONS.bolt); });
   $('#ovResetPos').addEventListener('click', () => api.send('setOverlay', { options: { resetPosition: true } }));
   updateOverlayPreview();
@@ -1325,6 +1426,20 @@ const Mock = {
       case 'scanSteam': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [{ appId: '2399420', name: 'Le Mans Ultimate', exes: [{ exe: 'Le Mans Ultimate.exe', path: 'C:\\x', size: 9e7 }], icon: null }] }), 600); return;
       case 'runningApps': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [] }), 300); return;
       case 'browseExe': onMessage({ type: 'reply', id: m.id, data: null }); return;
+      case 'clearStutters': this.stutters = []; onMessage({ type: 'reply', id: m.id, data: true }); return;
+      case 'stutterLog': {
+        const snap = { fps: 92, gpuLoad: 81, cpuLoad: 34, cpuMaxCore: 71, gpuTemp: 63, cpuTemp: 72, gpuClock: 2805, cpuClock: 5210, vramUsedMb: 9800, vramTotalMb: 16303, ramUsedGb: 15.4, ramTotalGb: 31.1, diskActivity: 96, disk: 'WDC WD10EZEX-08WN4A0', topProcess: 'MsMpEng', topProcessCpu: 14.2 };
+        this.stutters ??= [
+          { id: 'a', when: new Date(Date.now() - 60000).toISOString(), game: 'Le Mans Ultimate', kind: 'stutter', summary: 'Fotogramma da 48 ms (di solito 7,1 ms)', count: 1, causes: [
+            { title: 'Disco molto attivo', detail: "WDC WD10EZEX era al 96% di attività: tipico quando il gioco carica zone o texture o compila shader.", weight: 90 },
+            { title: 'Programma in background', detail: 'MsMpEng usava il 14% della CPU in quel momento.', weight: 60 }], snapshot: snap },
+          { id: 'b', when: new Date(Date.now() - 200000).toISOString(), game: 'Le Mans Ultimate', kind: 'drop', summary: 'FPS da 140 a 90', count: 1, causes: [
+            { title: 'GPU al massimo', detail: 'La GPU era al 99%: la scena è più pesante.', weight: 65 }], snapshot: { ...snap, gpuLoad: 99, diskActivity: 4, topProcess: null } },
+          { id: 'c', when: new Date(Date.now() - 900000).toISOString(), game: 'Le Mans Ultimate', kind: 'stutter', summary: '3 scatti in 1,2 s, il peggiore da 33 ms', count: 3, causes: [
+            { title: 'Nessuna causa evidente dai sensori', detail: 'Sistema tranquillo: probabile caricamento interno del gioco.', weight: 10 }], snapshot: { ...snap, diskActivity: 3, topProcess: null } }];
+        onMessage({ type: 'reply', id: m.id, data: this.stutters });
+        return;
+      }
       default: return;
     }
     this.push();

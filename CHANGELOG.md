@@ -1,9 +1,8 @@
 ## Novità
 
-- **Overlay: nuove voci opzionali**
-  - GPU: VRAM usata, frequenza, frequenza della memoria, potenza (W e % del limite), ventola
-  - CPU e memoria: frequenza, potenza, RAM di sistema, RAM usata dal gioco
-  - FPS: frametime in millisecondi e **grafico della stabilità** (linea piatta = gioco fluido, picchi rossi = scatti)
-- **Formato Pannello**: elenco verticale con il modello di GPU e CPU come titolo, in alternativa alla Riga compatta
-- Pulsanti rapidi Essenziale / Tutto / Solo FPS
-- L'anteprima nella pagina Overlay è disegnata dallo stesso codice dell'overlay in gioco
+- **Registro di scatti e cali di FPS** (pagina Overlay → "Apri registro")
+  - durante i giochi GameFans riconosce gli scatti (fotogrammi molto più lunghi del normale) e i cali di FPS
+  - per ogni evento cerca la causa probabile guardando cosa succedeva nel sistema in quel momento: disco molto attivo (caricamenti, shader), programma in background che usa la CPU, un core della CPU al limite, GPU al massimo, GPU o CPU che riducono la frequenza per temperatura o potenza, VRAM o RAM quasi piene, cambio di finestra
+  - se non c'è una causa evidente lo dice chiaramente
+  - ogni evento mostra i valori dei sensori in quel momento; il registro viene salvato
+  - funziona anche con l'overlay spento; si può disattivare dalla stessa pagina

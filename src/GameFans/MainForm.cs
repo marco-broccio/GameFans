@@ -23,6 +23,7 @@ public sealed class MainForm : Form
     private volatile ActiveInfo? _lastActive;
     private volatile EngineState? _lastState;
     private readonly FpsMonitor _fps = new();
+    private readonly StutterAnalyzer _stutters = new();
     private readonly RgbService _rgb;
     private OverlayForm? _overlay;
     private readonly System.Windows.Forms.Timer _overlayTimer = new() { Interval = 500 };
@@ -89,6 +90,7 @@ public sealed class MainForm : Form
         _autoApplyTimer.Tick += (_, _) => TryAutoApply();
         _autoApplyTimer.Start();
 
+        _stutters.Detected += e => Send("stutter", e);
         _overlayTimer.Tick += (_, _) => OverlayTick();
         _overlayTimer.Start();
 
@@ -131,12 +133,19 @@ public sealed class MainForm : Form
     private void OverlayTick()
     {
         var o = _store.Current.Overlay;
-        if (o.Enabled && !_fps.Running) _fps.Start();
-        if (!o.Enabled && _fps.Running) _fps.Stop();
+        // Frame timing is needed by the overlay and, during games, by the stutter log.
+        var wantFps = o.Enabled || (_store.Current.StutterLog && _lastActive?.Reason == "game");
+        if (wantFps && !_fps.Running) _fps.Start();
+        if (!wantFps && _fps.Running) _fps.Stop();
 
         var reading = _fps.Running ? _fps.Read(_lastActive?.GameExe) : null;
         var st = _lastState;
         var data = BuildOverlayData(st, reading);
+        if (_store.Current.StutterLog && _fps.Running)
+        {
+            try { _stutters.Tick(st, reading, _fps, _lastActive?.Game ?? reading?.Process, FpsMonitor.ForegroundPid()); }
+            catch (Exception ex) { Log.Write("Analisi scatti: " + ex.Message); }
+        }
 
         if (OverlayWanted())
         {
@@ -425,6 +434,7 @@ public sealed class MainForm : Form
                                 case "rampDownPerSec": s.RampDownPerSec = Math.Clamp(prop.Value.GetDouble(), 1, 100); break;
                                 case "failsafeCpu": s.FailsafeCpu = Math.Clamp(prop.Value.GetDouble(), 70, 105); break;
                                 case "failsafeGpu": s.FailsafeGpu = Math.Clamp(prop.Value.GetDouble(), 65, 95); break;
+                                case "stutterLog": s.StutterLog = prop.Value.GetBoolean(); break;
                                 case "psuEfficiency": s.PsuEfficiency = Math.Clamp(prop.Value.GetInt32(), 50, 99); break;
                                 case "gameExitDelaySec": s.GameExitDelaySec = Math.Clamp(prop.Value.GetInt32(), 0, 300); break;
                                 case "startWithWindows":
@@ -537,6 +547,15 @@ public sealed class MainForm : Form
 
                 case "openLightingSettings":
                     Process.Start(new ProcessStartInfo("ms-settings:personalization-lighting") { UseShellExecute = true });
+                    break;
+
+                case "stutterLog":
+                    Send("reply", _stutters.Events.OrderByDescending(e => e.When).ToList(), id);
+                    break;
+
+                case "clearStutters":
+                    _stutters.Clear();
+                    Send("reply", true, id);
                     break;
 
                 case "overlayPage":
@@ -666,6 +685,7 @@ public sealed class MainForm : Form
         try { UnregisterHotKey(Handle, HotkeyOverlay); } catch { }
         _overlay?.Close();
         _fps.Dispose();   // stops the ETW session
+        _stutters.Dispose();
         _rgb.Dispose();   // animated zones are left on a static color
         _engine.Dispose(); // releases every fan back to BIOS control
         if (_updater.HasPending)

@@ -143,6 +143,7 @@ public sealed class HardwareService : IDisposable
     public ISensor? VramTotal { get; private set; }
     public ISensor? GpuPowerPercent { get; private set; }
     public ISensor? CpuClockAvg { get; private set; }
+    public ISensor? CpuMaxCoreLoad { get; private set; }
     public List<ISensor> CpuCoreClocks { get; } = new();
     public ISensor? RamUsed { get; private set; }
     public ISensor? RamAvailable { get; private set; }
@@ -241,6 +242,7 @@ public sealed class HardwareService : IDisposable
                 CpuLoad ??= h.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Load && s.Name == "CPU Total");
                 CpuPower ??= h.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Power && s.Name.Contains("Package"));
                 CpuClockAvg ??= h.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Clock && s.Name == "Cores (Average)");
+                CpuMaxCoreLoad ??= h.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Load && s.Name == "CPU Core Max");
                 CpuCoreClocks.AddRange(h.Sensors.Where(s => s.SensorType == SensorType.Clock && s.Name.StartsWith("Core #") && !s.Name.Contains("Effective")));
             }
             // Physical RAM (LibreHardwareMonitor also reports virtual memory as a separate device).

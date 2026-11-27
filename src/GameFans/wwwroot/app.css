@@ -439,6 +439,31 @@ input[type=range]::-webkit-slider-thumb {
 .ov-slider:last-of-type { border-bottom: none; }
 .ov-slider input { margin-top: 10px; }
 
+/* ---------- stutter log ---------- */
+.stutter-head { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; margin-bottom: 14px; }
+.stutter-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.modal.wide { width: min(980px, 94vw); }
+.stutter-row { border: 1px solid var(--line); border-radius: 12px; background: rgba(0, 0, 0, .2); overflow: hidden; border-left: 3px solid var(--amber); }
+.stutter-row.drop { border-left-color: var(--pink); }
+.stutter-row-head { display: grid; grid-template-columns: 96px 1fr auto; gap: 14px; align-items: center; padding: 10px 14px; cursor: pointer; }
+.stutter-row-head:hover { background: rgba(255, 255, 255, .03); }
+.stutter-kind { font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--amber); font-weight: 600; }
+.stutter-row.drop .stutter-kind { color: var(--pink); }
+.stutter-main { min-width: 0; }
+.stutter-main b { display: block; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stutter-main small { color: var(--muted); font-size: 12px; }
+.stutter-causes { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; max-width: 380px; }
+.cause { font-size: 11px; padding: 3px 9px; border-radius: 20px; background: rgba(255, 255, 255, .06); color: var(--muted); white-space: nowrap; }
+.cause.primary { background: rgba(255, 176, 32, .15); color: #ffd486; }
+.stutter-detail { display: none; padding: 4px 16px 14px 124px; color: var(--muted); font-size: 13px; }
+.stutter-row.open .stutter-detail { display: block; animation: fade .25s; }
+.stutter-detail p { margin: 6px 0; }
+.stutter-detail p b { color: var(--text); font-weight: 600; }
+.stutter-snap { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 10px; }
+.stutter-snap div { padding: 7px 10px; border-radius: 9px; background: rgba(255, 255, 255, .04); }
+.stutter-snap small { display: block; font-size: 10.5px; color: var(--dim); text-transform: uppercase; letter-spacing: .6px; }
+.stutter-snap b { color: var(--text); font-weight: 500; font-size: 13px; }
+
 /* ---------- toasts & modal ---------- */
 .toasts { position: fixed; top: 20px; right: 20px; z-index: 50; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
 .toast {

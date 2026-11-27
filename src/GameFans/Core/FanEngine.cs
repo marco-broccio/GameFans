@@ -9,7 +9,8 @@ public sealed record FanState(
 /// <summary>Extra readings used by the overlay.</summary>
 public sealed record HwExtra(
     double? GpuClock, double? GpuMemClock, double? VramUsedMb, double? VramTotalMb, double? GpuPowerPercent, double? GpuFanPercent,
-    double? CpuClock, double? RamUsedGb, double? RamTotalGb);
+    double? CpuClock, double? RamUsedGb, double? RamTotalGb,
+    double? CpuMaxCoreLoad = null, double? DiskActivity = null, string? BusiestDisk = null);
 
 public sealed record ActiveInfo(string ProfileId, string ProfileName, string Color, string Reason, string? Game, string? GameExe);
 
@@ -283,10 +284,18 @@ public sealed class FanEngine : IDisposable
         }
         var ramUsed = V(_hw.RamUsed);
         var ramAvail = V(_hw.RamAvailable);
+        // Busiest disk right now (loading / streaming / shader cache).
+        double? disk = null; string? diskName = null;
+        foreach (var d in _hw.Storages)
+        {
+            var act = V(d.Sensors.FirstOrDefault(s => s.SensorType == LibreHardwareMonitor.Hardware.SensorType.Load && s.Name.Contains("Activity")));
+            if (act > (disk ?? -1)) { disk = act; diskName = d.Name; }
+        }
         return new HwExtra(
             V(_hw.GpuClock), V(_hw.GpuMemClock), V(_hw.VramUsed), V(_hw.VramTotal), V(_hw.GpuPowerPercent),
             gpuFans.Count > 0 ? gpuFans.Average() : null,
-            cpuClock, ramUsed, ramUsed + ramAvail);
+            cpuClock, ramUsed, ramUsed + ramAvail,
+            V(_hw.CpuMaxCoreLoad), disk, diskName);
     }
 
     private static string DefaultLabel(FanChannel f)
