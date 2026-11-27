@@ -11,7 +11,7 @@
     <RootNamespace>GameFans</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.5.4</Version>
+    <Version>0.5.5</Version>
     <Product>GameFans</Product>
     <Company>Marco Broccio</Company>
     <Description>Controllo ventole CPU, case e GPU con profili automatici per i giochi</Description>

@@ -302,7 +302,9 @@ public sealed class OverlayForm : Form
                 _ => capTop,
             };
 
-            using var gp = new GraphicsPath();
+            // Winding fill: Bahnschrift builds glyphs like "4" from overlapping strokes, and the
+            // default alternate fill would punch a hole where they overlap.
+            using var gp = new GraphicsPath(FillMode.Winding);
             gp.AddString(pc.Text, font.FontFamily, (int)font.Style, font.Size, new PointF(tx, ty), fmt);
             if (!glow)
             {
