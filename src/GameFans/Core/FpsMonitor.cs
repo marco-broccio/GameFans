@@ -1,0 +1,191 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using Microsoft.Diagnostics.Tracing;
+using Microsoft.Diagnostics.Tracing.Session;
+
+namespace GameFans.Core;
+
+public sealed record FpsReading(int Pid, string Process, double Current, double Min);
+
+/// <summary>
+/// Counts presented frames per process through ETW (the same events PresentMon uses):
+/// DXGI covers DirectX 10/11/12 games, D3D9 the older ones. Needs admin rights.
+/// </summary>
+public sealed class FpsMonitor : IDisposable
+{
+    private static readonly Guid DxgiProvider = new("CA11C036-0102-4A2D-A6AD-F03CFED5D3C9");
+    private static readonly Guid D3D9Provider = new("783ACA0A-790E-4D7F-8451-AA850511C6B9");
+    private const int DxgiPresentStart = 42;
+    private const int D3D9PresentStart = 1;
+    private const string SessionName = "GameFans-FPS";
+
+    private sealed class Counter
+    {
+        public readonly Queue<long> Frames = new();   // Stopwatch ticks of each present, last 1 s
+        public double Min = double.MaxValue;
+        public long LastSample;
+        public long MinFrom = Stopwatch.GetTimestamp() + 5 * Stopwatch.Frequency;
+    }
+
+    private readonly ConcurrentDictionary<int, Counter> _counters = new();
+    private TraceEventSession? _session;
+    private Thread? _thread;
+    private int _target;
+    public string? Error { get; private set; }
+    public bool Running => _session != null;
+
+    public void Start()
+    {
+        if (_session != null) return;
+        try
+        {
+            // A previous crash may have left the session alive: this name replaces it.
+            _session = new TraceEventSession(SessionName) { StopOnDispose = true };
+            _session.EnableProvider(DxgiProvider, TraceEventLevel.Informational);
+            _session.EnableProvider(D3D9Provider, TraceEventLevel.Informational);
+            _session.Source.AllEvents += OnEvent;
+            _thread = new Thread(() =>
+            {
+                try { _session?.Source.Process(); }
+                catch (Exception ex) { Error = ex.Message; Log.Write("FPS: " + ex.Message); }
+            }) { IsBackground = true, Name = "FpsMonitor" };
+            _thread.Start();
+            Error = null;
+            Log.Write("Misura FPS avviata");
+        }
+        catch (Exception ex)
+        {
+            Error = ex.Message;
+            Log.Write("Impossibile avviare la misura FPS: " + ex.Message);
+            Stop();
+        }
+    }
+
+    public void Stop()
+    {
+        try { _session?.Dispose(); } catch { }
+        _session = null;
+        _counters.Clear();
+    }
+
+    private void OnEvent(TraceEvent e)
+    {
+        var id = (int)e.ID;
+        if (!((e.ProviderGuid == DxgiProvider && id == DxgiPresentStart) || (e.ProviderGuid == D3D9Provider && id == D3D9PresentStart)))
+            return;
+        var c = _counters.GetOrAdd(e.ProcessID, _ => new Counter());
+        lock (c) c.Frames.Enqueue(Stopwatch.GetTimestamp());
+    }
+
+    /// <summary>Picks the process to measure and returns its frame rate.</summary>
+    /// <param name="preferredExe">Exe of the active game, if any.</param>
+    public FpsReading? Read(string? preferredExe)
+    {
+        if (_session == null) return null;
+        var now = Stopwatch.GetTimestamp();
+        var window = Stopwatch.Frequency;   // 1 s
+        var self = Environment.ProcessId;
+
+        // Drop old frames and dead processes.
+        foreach (var (pid, c) in _counters)
+        {
+            lock (c)
+            {
+                while (c.Frames.Count > 0 && now - c.Frames.Peek() > window) c.Frames.Dequeue();
+                if (c.Frames.Count == 0 && now - c.LastSample > 30 * window) _counters.TryRemove(pid, out _);
+            }
+        }
+
+        var target = ChooseTarget(preferredExe, self);
+        if (target == 0 || !_counters.TryGetValue(target, out var counter)) return null;
+        if (target != _target)
+        {
+            _target = target;
+            lock (counter)
+            {
+                // New game: new minimum, ignoring the first seconds (loading, alt-tab).
+                counter.Min = double.MaxValue;
+                counter.MinFrom = now + 5 * window;
+            }
+        }
+
+        double fps;
+        lock (counter)
+        {
+            fps = counter.Frames.Count;
+            if (counter.Frames.Count >= 2)
+            {
+                var span = (double)(counter.Frames.Last() - counter.Frames.Peek()) / Stopwatch.Frequency;
+                if (span > 0.2) fps = (counter.Frames.Count - 1) / span;
+            }
+            if (now - counter.LastSample >= window / 2)
+            {
+                counter.LastSample = now;
+                if (fps >= 1 && now >= counter.MinFrom) counter.Min = Math.Min(counter.Min, fps);
+            }
+        }
+        return new FpsReading(target, ProcessName(target), Math.Round(fps), counter.Min == double.MaxValue ? Math.Round(fps) : Math.Round(counter.Min));
+    }
+
+    public void ResetMin()
+    {
+        var now = Stopwatch.GetTimestamp();
+        foreach (var c in _counters.Values)
+            lock (c)
+            {
+                c.Min = double.MaxValue;
+                c.MinFrom = now + 2 * Stopwatch.Frequency;
+            }
+    }
+
+    private int ChooseTarget(string? preferredExe, int self)
+    {
+        var active = _counters.Where(kv => kv.Key != self && kv.Value.Frames.Count > 0).Select(kv => kv.Key).ToList();
+        if (active.Count == 0) return 0;
+
+        if (!string.IsNullOrEmpty(preferredExe))
+        {
+            var name = Path.GetFileNameWithoutExtension(preferredExe);
+            foreach (var pid in active)
+                if (string.Equals(ProcessName(pid), name, StringComparison.OrdinalIgnoreCase)) return pid;
+        }
+
+        var fg = ForegroundPid();
+        if (fg != 0 && active.Contains(fg) && !NotAGame.Contains(ProcessName(fg))) return fg;
+
+        // Keep measuring the same process while it still draws, so the minimum isn't reset.
+        if (_target != 0 && active.Contains(_target) && !NotAGame.Contains(ProcessName(_target))) return _target;
+
+        // Fall back to the busiest presenter, skipping the desktop, browsers and web views.
+        return active.Where(p => !NotAGame.Contains(ProcessName(p)))
+                     .OrderByDescending(p => { var c = _counters[p]; lock (c) return c.Frames.Count; })
+                     .FirstOrDefault();
+    }
+
+    private static readonly HashSet<string> NotAGame = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "", "dwm", "explorer", "msedgewebview2", "msedge", "chrome", "firefox", "opera", "brave", "Discord",
+        "Teams", "ms-teams", "steamwebhelper", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost",
+        "TextInputHost", "ApplicationFrameHost", "GameFans", "claude",
+    };
+
+    private readonly ConcurrentDictionary<int, string> _names = new();
+    private string ProcessName(int pid) => _names.GetOrAdd(pid, p =>
+    {
+        try { using var pr = Process.GetProcessById(p); return pr.ProcessName; } catch { return ""; }
+    });
+
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+
+    private static int ForegroundPid()
+    {
+        var h = GetForegroundWindow();
+        if (h == IntPtr.Zero) return 0;
+        GetWindowThreadProcessId(h, out var pid);
+        return (int)pid;
+    }
+
+    public void Dispose() => Stop();
+}

@@ -11,7 +11,7 @@
     <RootNamespace>GameFans</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <Version>0.3.0</Version>
+    <Version>0.4.0</Version>
     <Product>GameFans</Product>
     <Company>Marco Broccio</Company>
     <Description>Controllo ventole CPU, case e GPU con profili automatici per i giochi</Description>
@@ -28,6 +28,7 @@
 
   <ItemGroup>
     <PackageReference Include="LibreHardwareMonitorLib" Version="0.9.6" />
+    <PackageReference Include="Microsoft.Diagnostics.Tracing.TraceEvent" Version="4.0.2" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
     <PackageReference Include="Velopack" Version="1.2.161" />
   </ItemGroup>

@@ -21,6 +21,11 @@ public sealed class MainForm : Form
     private bool _exiting;
     private readonly bool _startHidden;
     private volatile ActiveInfo? _lastActive;
+    private volatile EngineState? _lastState;
+    private readonly FpsMonitor _fps = new();
+    private OverlayForm? _overlay;
+    private readonly System.Windows.Forms.Timer _overlayTimer = new() { Interval = 500 };
+    private const int HotkeyOverlay = 0x4746;
 
     public MainForm(bool startHidden, bool justUpdated = false)
     {
@@ -34,9 +39,16 @@ public sealed class MainForm : Form
         Controls.Add(_web);
 
         _store = new SettingsStore();
+        var writeError = SettingsStore.CheckWritable();
+        Log.Write($"Avvio GameFans {_updater.CurrentVersion} (admin={Elevation.IsAdmin()}, exe={Environment.ProcessPath})");
+        if (writeError != null) Log.Write("Cartella dati non scrivibile: " + writeError);
         _store.Load();
         _engine = new FanEngine(_store);
-        _engine.StateUpdated += s => { if (_webReady && Visible && WindowState != FormWindowState.Minimized) Send("state", s); };
+        _engine.StateUpdated += s =>
+        {
+            _lastState = s;
+            if (_webReady && Visible && WindowState != FormWindowState.Minimized) Send("state", s);
+        };
         _engine.ActiveChanged += OnActiveChanged;
         _updater.Changed += s => Ui(() =>
         {
@@ -62,6 +74,9 @@ public sealed class MainForm : Form
         _autoApplyTimer.Tick += (_, _) => TryAutoApply();
         _autoApplyTimer.Start();
 
+        _overlayTimer.Tick += (_, _) => OverlayTick();
+        _overlayTimer.Start();
+
         if (justUpdated && _store.Current.Notifications)
         {
             var hello = new System.Windows.Forms.Timer { Interval = 3000 };
@@ -73,6 +88,59 @@ public sealed class MainForm : Form
             };
             hello.Start();
         }
+    }
+
+    // ---------- overlay ----------
+
+    private bool OverlayWanted()
+    {
+        var o = _store.Current.Overlay;
+        return o.Enabled && (!o.OnlyInGame || _lastActive?.Reason == "game");
+    }
+
+    private void OverlayTick()
+    {
+        var o = _store.Current.Overlay;
+        if (o.Enabled && !_fps.Running) _fps.Start();
+        if (!o.Enabled && _fps.Running) _fps.Stop();
+
+        var reading = _fps.Running ? _fps.Read(_lastActive?.GameExe) : null;
+        var st = _lastState;
+
+        if (OverlayWanted())
+        {
+            if (_overlay == null)
+            {
+                _overlay = new OverlayForm();
+                _overlay.Moved += p => Mutate(s => { s.Overlay.X = p.X; s.Overlay.Y = p.Y; });
+                _overlay.ResetMinRequested += () => _fps.ResetMin();
+                _overlay.Apply(o);
+                _overlay.Show();
+            }
+            else if (!_overlay.Visible) _overlay.Show();
+            _overlay.ShowData(new OverlayData(st?.CpuTemp, st?.GpuTemp, reading?.Current, reading?.Min));
+        }
+        else if (_overlay is { Visible: true }) _overlay.Hide();
+
+        if (_webReady && Visible && WindowState != FormWindowState.Minimized)
+            Send("fps", new { fps = reading?.Current, min = reading?.Min, process = reading?.Process, running = _fps.Running, error = _fps.Error, shown = _overlay?.Visible ?? false });
+    }
+
+    private void ApplyOverlaySettings()
+    {
+        // Called on the UI thread after settings change.
+        _overlay?.Apply(_store.Current.Overlay);
+        OverlayTick();
+    }
+
+    [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mods, uint vk);
+    [DllImport("user32.dll")] private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyOverlay)   // WM_HOTKEY: Ctrl+Shift+F
+            Mutate(s => s.Overlay.Enabled = !s.Overlay.Enabled);
+        base.WndProc(ref m);
     }
 
     /// <summary>
@@ -116,6 +184,9 @@ public sealed class MainForm : Form
     {
         base.OnHandleCreated(e);
         DarkTitleBar();
+        // Ctrl+Shift+F toggles the overlay, also while in game.
+        if (!RegisterHotKey(Handle, HotkeyOverlay, 0x0002 | 0x0004 | 0x4000, (uint)Keys.F))
+            Log.Write("Scorciatoia Ctrl+Shift+F già in uso da un altro programma");
         if (!_startHidden) await InitWebAsync();
     }
 
@@ -175,6 +246,7 @@ public sealed class MainForm : Form
         {
             if (_webReady) _web.CoreWebView2?.PostWebMessageAsJson(json);
             RebuildTrayMenu();
+            ApplyOverlaySettings();
         });
     }
 
@@ -203,7 +275,7 @@ public sealed class MainForm : Form
             {
                 case "ready":
                     _webReady = true;
-                    Send("app", new { version = _updater.CurrentVersion, repo = Updater.RepoUrl, admin = Elevation.IsAdmin(), driver = Driver.PawnIoInstalled() });
+                    Send("app", new { version = _updater.CurrentVersion, repo = Updater.RepoUrl, admin = Elevation.IsAdmin(), driver = Driver.PawnIoInstalled(), dataDir = SettingsStore.Dir, writeError = SettingsStore.WriteError });
                     Send("update", _updater.Status);
                     _engine.Post(SendSettings);
                     break;
@@ -324,6 +396,36 @@ public sealed class MainForm : Form
                     else Send("app", new { version = _updater.CurrentVersion, repo = Updater.RepoUrl, admin = Elevation.IsAdmin(), driver = false });
                     break;
 
+                case "setOverlay":
+                    var ov = P("options");
+                    Mutate(s =>
+                    {
+                        var o = s.Overlay;
+                        foreach (var prop in ov.EnumerateObject())
+                        {
+                            switch (prop.Name)
+                            {
+                                case "enabled": o.Enabled = prop.Value.GetBoolean(); break;
+                                case "onlyInGame": o.OnlyInGame = prop.Value.GetBoolean(); break;
+                                case "fpsOnly": o.FpsOnly = prop.Value.GetBoolean(); break;
+                                case "locked": o.Locked = prop.Value.GetBoolean(); break;
+                                case "width": o.Width = Math.Clamp(prop.Value.GetInt32(), 60, 1200); break;
+                                case "height": o.Height = Math.Clamp(prop.Value.GetInt32(), 20, 300); break;
+                                case "depth": o.Depth = Math.Clamp(prop.Value.GetInt32(), 0, 100); break;
+                                case "opacity": o.Opacity = Math.Clamp(prop.Value.GetInt32(), 20, 100); break;
+                                case "resetPosition":
+                                    var wa = Screen.PrimaryScreen!.WorkingArea;
+                                    o.X = wa.Left + 24; o.Y = wa.Top + 24;
+                                    break;
+                            }
+                        }
+                    });
+                    break;
+
+                case "resetFpsMin":
+                    _fps.ResetMin();
+                    break;
+
                 case "openLogs":
                     Process.Start(new ProcessStartInfo(SettingsStore.Dir) { UseShellExecute = true });
                     break;
@@ -438,6 +540,10 @@ public sealed class MainForm : Form
         if (_shutdown) return;
         _shutdown = true;
         _tray.Visible = false;
+        _overlayTimer.Stop();
+        try { UnregisterHotKey(Handle, HotkeyOverlay); } catch { }
+        _overlay?.Close();
+        _fps.Dispose();   // stops the ETW session
         _engine.Dispose(); // releases every fan back to BIOS control
         if (_updater.HasPending)
         {
@@ -454,6 +560,8 @@ public sealed class MainForm : Form
             _trayMenu.Dispose();
             _updateTimer.Dispose();
             _autoApplyTimer.Dispose();
+            _overlayTimer.Dispose();
+            _overlay?.Dispose();
         }
         base.Dispose(disposing);
     }

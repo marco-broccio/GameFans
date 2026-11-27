@@ -55,6 +55,7 @@ function onMessage(m) {
     case 'update': S.update = m.data; renderUpdate(); break;
     case 'app': S.app = m.data; $('#version').textContent = 'v' + m.data.version; if (S.page === 'dashboard') renderDashboard(); break;
     case 'toast': onActiveToast(m.data); break;
+    case 'fps': S.fps = m.data; if (S.page === 'overlay') updateOverlayPreview(); break;
     case 'reply': { const r = pending.get(m.id); if (r) { pending.delete(m.id); r(m.data); } break; }
   }
 }
@@ -72,7 +73,7 @@ function go(page) {
   render(page);
 }
 function render(page = S.page) {
-  ({ dashboard: renderDashboard, fans: renderFans, profiles: renderProfiles, games: renderGames, settings: renderSettings })[page]?.();
+  ({ dashboard: renderDashboard, fans: renderFans, profiles: renderProfiles, games: renderGames, overlay: renderOverlay, settings: renderSettings })[page]?.();
 }
 
 /* ================= spinning fans ================= */
@@ -192,6 +193,7 @@ function renderDashboard() {
   el.innerHTML = `
     ${S.app && S.app.driver === false ? `<div class="alert err" style="justify-content:space-between"><div><b>Driver PawnIO mancante.</b> Serve per leggere e comandare le ventole della scheda madre.</div>
       <button class="btn primary small" onclick="this.disabled=true;this.textContent='Installazione…';api.send('installDriver')">Installa driver</button></div>` : ''}
+    ${S.app?.writeError ? `<div class="alert err"><div><b>Impossibile salvare impostazioni e log</b> in ${esc(S.app.dataDir)}.<br><small>${esc(S.app.writeError)}</small><br><small>Le modifiche valgono solo finché l'app resta aperta. Mandami questo messaggio.</small></div></div>` : ''}
     ${st.error ? `<div class="alert err">${ICONS.fire}<div>${esc(st.error)}</div></div>` : ''}
     ${st.conflictGcc ? `<div class="alert warn"><b>GIGABYTE Control Center è in esecuzione.</b>&nbsp;Può sovrascrivere le ventole: chiudilo o disattiva il suo avvio automatico.</div>` : ''}
     ${a.reason === 'failsafe' ? `<div class="alert hot">${ICONS.fire}<b>Temperatura critica rilevata — ventole forzate al massimo.</b></div>` : ''}
@@ -735,6 +737,95 @@ async function pickRunning() {
   }));
 }
 
+/* ================= overlay ================= */
+let overlaySendTimer = null, overlayPending = {};
+function sendOverlay(opts, immediate) {
+  Object.assign(S.settings.overlay, opts);
+  Object.assign(overlayPending, opts);
+  updateOverlayPreview();
+  // Sliders fire continuously: batch them so the overlay follows without flooding the host.
+  clearTimeout(overlaySendTimer);
+  overlaySendTimer = setTimeout(() => { api.send('setOverlay', { options: overlayPending }); overlayPending = {}; }, immediate ? 0 : 80);
+}
+
+function renderOverlay() {
+  const el = $('#page-overlay'), s = S.settings;
+  if (!s) { el.innerHTML = '<div class="spinner"></div>'; return; }
+  const o = s.overlay;
+  const sw = (k, label, sub) => `<div class="set-row"><div>${label}<small>${sub}</small></div><label class="switch"><input type="checkbox" data-ov="${k}" ${o[k] ? 'checked' : ''}><span></span></label></div>`;
+  const slider = (k, label, min, max, unit) => `<div class="ov-slider"><div class="row" style="justify-content:space-between"><span>${label}</span><b class="num" data-ovv="${k}">${o[k]}${unit}</b></div>
+    <input type="range" min="${min}" max="${max}" value="${o[k]}" data-ovr="${k}" data-unit="${unit}"></div>`;
+  el.innerHTML = `
+    <div class="head"><div><h1>Overlay</h1><p class="subtitle">Temperature e FPS sopra il gioco. Trascinalo con il mouse dove preferisci; <b>Ctrl+Shift+F</b> lo mostra o lo nasconde anche mentre giochi.</p></div>
+      <label class="switch" style="transform:scale(1.25)"><input type="checkbox" data-ov="enabled" ${o.enabled ? 'checked' : ''}><span></span></label></div>
+    <div class="glass card reveal ov-stage">
+      <div class="ov-scene"><div class="ov-preview" id="ovPreview"></div></div>
+      <div class="ov-status" id="ovStatus"></div>
+    </div>
+    <div class="set-grid" style="margin-top:18px">
+      <div class="glass card reveal" style="animation-delay:.05s">
+        <h3>Contenuto</h3>
+        <div class="set-row"><div>Mostra<small>Il formato completo è GPU · CPU · (FPS attuali-minimo)</small></div>
+          <div class="seg"><button data-ovmode="full" class="${o.fpsOnly ? '' : 'on'}">Completo</button><button data-ovmode="fps" class="${o.fpsOnly ? 'on' : ''}">Solo FPS</button></div></div>
+        ${sw('onlyInGame', 'Solo durante i giochi', 'Si nasconde quando nessun gioco collegato è in esecuzione')}
+        ${sw('locked', 'Blocca posizione', 'Non si sposta e i clic passano attraverso al gioco')}
+        <div class="set-row"><div>FPS minimo<small>Si azzera da solo a ogni gioco · doppio clic sull'overlay per azzerarlo</small></div><button class="btn small" id="ovResetMin">Azzera ora</button></div>
+        <div class="set-row"><div>Posizione<small>Riporta l'overlay in alto a sinistra sul monitor principale</small></div><button class="btn small" id="ovResetPos">Ripristina</button></div>
+      </div>
+      <div class="glass card reveal" style="animation-delay:.1s">
+        <h3>Aspetto</h3>
+        ${slider('width', 'Larghezza', 80, 800, ' px')}
+        ${slider('height', 'Altezza', 22, 160, ' px')}
+        ${slider('depth', 'Profondità', 0, 100, '%')}
+        ${slider('opacity', 'Opacità', 20, 100, '%')}
+        <p class="fan-sub" style="margin:10px 0 0">Profondità: 0% = solo testo con contorno, 100% = pannello pieno con ombra e rilievo.</p>
+      </div>
+    </div>`;
+
+  $$('[data-ov]', el).forEach(c => c.addEventListener('change', () => sendOverlay({ [c.dataset.ov]: c.checked }, true)));
+  $$('[data-ovr]', el).forEach(r => r.addEventListener('input', () => {
+    $(`[data-ovv="${r.dataset.ovr}"]`, el).textContent = r.value + r.dataset.unit;
+    sendOverlay({ [r.dataset.ovr]: +r.value });
+  }));
+  $$('[data-ovmode]', el).forEach(b => b.addEventListener('click', () => {
+    $$('[data-ovmode]', el).forEach(x => x.classList.toggle('on', x === b));
+    sendOverlay({ fpsOnly: b.dataset.ovmode === 'fps' }, true);
+  }));
+  $('#ovResetMin').addEventListener('click', () => { api.send('resetFpsMin'); toast('FPS minimo azzerato', 'Si riparte dal valore attuale', '#00e5ff', ICONS.bolt); });
+  $('#ovResetPos').addEventListener('click', () => api.send('setOverlay', { options: { resetPosition: true } }));
+  updateOverlayPreview();
+}
+
+function updateOverlayPreview() {
+  const box = $('#ovPreview'); if (!box || !S.settings) return;
+  const o = S.settings.overlay, st = S.state, f = S.fps;
+  const depth = o.depth / 100;
+  const n = v => v == null ? '—' : Math.round(v);
+  const fps = f?.fps, min = f?.min;
+  const fontPx = Math.max(8, o.height * 0.52);
+  box.style.width = o.width + 'px';
+  box.style.height = o.height + 'px';
+  box.style.opacity = o.opacity / 100;
+  box.style.fontSize = fontPx + 'px';
+  box.style.background = depth > 0.01 ? `linear-gradient(180deg, rgba(26,30,48,${(60 + 170 * depth) / 255}), rgba(10,12,22,${(60 + 180 * depth) / 255}))` : 'transparent';
+  box.style.borderColor = depth > 0.01 ? `rgba(0,229,255,${(40 + 120 * depth) / 255})` : 'transparent';
+  box.style.boxShadow = depth > 0.01 ? `${Math.round(depth * 6)}px ${Math.round(depth * 6)}px ${Math.round(depth * 8)}px rgba(0,0,0,${0.5 * depth})` : 'none';
+  box.style.borderRadius = Math.min(o.height / 2, 14) + 'px';
+  box.classList.toggle('flat', depth < 0.5);
+  box.innerHTML = o.fpsOnly
+    ? `<b>${n(fps)}</b><small>&nbsp;FPS</small>`
+    : `<small>GPU&nbsp;</small><b style="color:${tempColor(st?.gpuTemp)}">${n(st?.gpuTemp)}°</b><small>&nbsp;&nbsp;&nbsp;CPU&nbsp;</small><b style="color:${tempColor(st?.cpuTemp)}">${n(st?.cpuTemp)}°</b>&nbsp;&nbsp;&nbsp;<b>(${n(fps)}-${n(min)})</b><small>&nbsp;FPS</small>`;
+  // Shrink text until it fits, like the real overlay.
+  let size = fontPx;
+  while (box.scrollWidth > box.clientWidth && size > 7) { size *= 0.92; box.style.fontSize = size + 'px'; }
+
+  const status = $('#ovStatus');
+  if (status) status.innerHTML = !o.enabled ? 'Overlay disattivato'
+    : f?.error ? `<span style="color:var(--red)">Misura FPS non disponibile: ${esc(f.error)}</span>`
+    : f?.process ? `Misuro gli FPS di <b>${esc(f.process)}</b> · overlay ${f.shown ? 'visibile' : 'nascosto (nessun gioco in esecuzione)'}`
+    : `In attesa di un gioco DirectX… ${o.onlyInGame ? "l'overlay comparirà quando parte un gioco collegato" : ''}`;
+}
+
 /* ================= settings ================= */
 function renderSettings() {
   const el = $('#page-settings'), s = S.settings;
@@ -824,6 +915,7 @@ const Mock = {
     this.settings = {
       version: 1, defaultProfileId: 'bios', startWithWindows: false, minimizeToTray: true, autoUpdate: true, notifications: true,
       rampUpPerSec: 10, rampDownPerSec: 3, failsafeCpu: 95, failsafeGpu: 87, gameExitDelaySec: 15, fanLabels: {}, fanGroups: {}, hiddenFans: [],
+      overlay: { enabled: true, onlyInGame: true, fpsOnly: false, locked: false, x: 24, y: 24, width: 300, height: 46, depth: 60, opacity: 90 },
       profiles: [
         { id: 'bios', name: 'BIOS', color: '#8a94a6', builtIn: true, groups: {}, fans: {} },
         { id: 'gaming', name: 'Gaming', color: '#ff2e88', builtIn: false, fans: {}, groups: { cpu: { mode: 'curve', fixed: 50, source: 'virtual/cpu', points: PRESETS['Bilanciata'].map(([t, p]) => ({ t, p })) }, case: { mode: 'curve', fixed: 50, source: 'virtual/max', points: PRESETS['Aggressiva'].map(([t, p]) => ({ t, p })) }, gpu: { mode: 'curve', fixed: 50, source: 'virtual/gpu', points: PRESETS['Bilanciata'].map(([t, p]) => ({ t, p })) } } },
@@ -865,6 +957,8 @@ const Mock = {
       active: { profileId: p.id, profileName: p.name, color: p.color, reason: g ? 'game' : 'default', game: g?.name ?? null, gameExe: g?.exe ?? null },
       runningGames: g ? [g.exe] : [], failsafe: false, conflictGcc: false, identify: null,
     } });
+    this.fpsMin = g ? Math.min(this.fpsMin ?? 999, 128 + Math.round(Math.random() * 14)) : null;
+    onMessage({ type: 'fps', data: { fps: g ? 138 + Math.round(Math.random() * 8) : null, min: this.fpsMin, process: g ? 'Le Mans Ultimate' : null, running: true, error: null, shown: !!g } });
     if (this.t % 20 === 10) onMessage({ type: 'toast', data: { profileId: p.id, profileName: p.name, color: p.color, reason: g ? 'game' : 'default', game: g?.name, gameExe: g?.exe } });
   },
   handle(m) {
@@ -876,6 +970,7 @@ const Mock = {
       case 'saveGames': s.games = clone(m.games); break;
       case 'setFan': if (m.label != null) s.fanLabels[m.id] = m.label; if (m.group) s.fanGroups[m.id] = m.group; if (m.hidden != null) { s.hiddenFans = s.hiddenFans.filter(x => x !== m.id); if (m.hidden) s.hiddenFans.push(m.id); } break;
       case 'setOptions': Object.assign(s, m.options); break;
+      case 'setOverlay': Object.assign(s.overlay, m.options); delete s.overlay.resetPosition; break;
       case 'scanSteam': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [{ appId: '2399420', name: 'Le Mans Ultimate', exes: [{ exe: 'Le Mans Ultimate.exe', path: 'C:\\x', size: 9e7 }], icon: null }] }), 600); return;
       case 'runningApps': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [] }), 300); return;
       case 'browseExe': onMessage({ type: 'reply', id: m.id, data: null }); return;

@@ -71,6 +71,7 @@ public sealed class AppSettings
     public double FailsafeCpu { get; set; } = 95;
     public double FailsafeGpu { get; set; } = 87;
     public int GameExitDelaySec { get; set; } = 15;
+    public OverlaySettings Overlay { get; set; } = new();
 
     public static AppSettings CreateDefault()
     {
@@ -108,6 +109,25 @@ public sealed class AppSettings
         });
         return s;
     }
+}
+
+public sealed class OverlaySettings
+{
+    public bool Enabled { get; set; }
+    /// <summary>Show only while a bound game is running.</summary>
+    public bool OnlyInGame { get; set; } = true;
+    /// <summary>Show only the current FPS (no temperatures, no minimum).</summary>
+    public bool FpsOnly { get; set; }
+    /// <summary>Locked overlays let mouse clicks through and can't be dragged.</summary>
+    public bool Locked { get; set; }
+    public int X { get; set; } = 24;
+    public int Y { get; set; } = 24;
+    public int Width { get; set; } = 300;
+    public int Height { get; set; } = 46;
+    /// <summary>0–100: from flat text to a solid panel with shadow.</summary>
+    public int Depth { get; set; } = 60;
+    /// <summary>20–100 %.</summary>
+    public int Opacity { get; set; } = 90;
 }
 
 public static class Json

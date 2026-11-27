@@ -171,7 +171,8 @@ input[type=range]::-webkit-slider-thumb {
 }
 
 .seg { display: inline-flex; padding: 4px; border-radius: 12px; background: rgba(8, 10, 20, .6); border: 1px solid var(--line); position: relative; }
-.seg button { border: none; background: none; padding: 7px 16px; border-radius: 9px; cursor: pointer; color: var(--muted); position: relative; z-index: 1; transition: color .25s; }
+.seg { flex: none; }
+.seg button { white-space: nowrap; border: none; background: none; padding: 7px 16px; border-radius: 9px; cursor: pointer; color: var(--muted); position: relative; z-index: 1; transition: color .25s; }
 .seg button.on { color: #fff; background: rgba(0, 229, 255, .16); box-shadow: inset 0 0 0 1px rgba(0, 229, 255, .35); }
 
 .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; padding: 3px 9px; border-radius: 20px; background: rgba(255, 255, 255, .07); color: var(--muted); text-transform: uppercase; letter-spacing: .6px; white-space: nowrap; }
@@ -353,6 +354,28 @@ input[type=range]::-webkit-slider-thumb {
 .card h3 { margin: 0 0 6px; font-size: 16px; }
 .progress { height: 8px; border-radius: 8px; background: rgba(255, 255, 255, .07); overflow: hidden; margin-top: 12px; }
 .progress i { display: block; height: 100%; background: linear-gradient(90deg, var(--green), var(--cyan)); transition: width .4s; }
+
+/* ---------- overlay ---------- */
+.ov-stage { padding: 0; }
+.ov-scene {
+  height: 230px; border-radius: var(--radius) var(--radius) 0 0; position: relative; overflow: hidden; display: grid; place-items: center;
+  background:
+    radial-gradient(ellipse at 30% 110%, rgba(255, 120, 40, .45), transparent 55%),
+    radial-gradient(ellipse at 80% -10%, rgba(80, 140, 255, .35), transparent 55%),
+    linear-gradient(160deg, #2a3348, #11151f 55%, #3a2a22);
+}
+.ov-scene::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 40%; background: repeating-linear-gradient(90deg, rgba(255,255,255,.05) 0 2px, transparent 2px 60px); transform: perspective(300px) rotateX(60deg); transform-origin: bottom; }
+.ov-preview {
+  position: relative; z-index: 1; display: flex; align-items: baseline; justify-content: center; white-space: nowrap; overflow: hidden;
+  border: 1.2px solid transparent; font-family: "Segoe UI Semibold", "Segoe UI", sans-serif; color: #fff; padding: 0 6px;
+  transition: width .15s, height .15s, opacity .15s; line-height: 1; align-content: center; flex-wrap: nowrap; align-items: center;
+}
+.ov-preview small { font-family: "Segoe UI", sans-serif; font-size: .7em; color: #96a0be; }
+.ov-preview.flat b, .ov-preview.flat small { text-shadow: 0 0 2px #000, 0 0 3px #000, 1px 1px 2px #000; }
+.ov-status { padding: 14px 20px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); }
+.ov-slider { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.ov-slider:last-of-type { border-bottom: none; }
+.ov-slider input { margin-top: 10px; }
 
 /* ---------- toasts & modal ---------- */
 .toasts { position: fixed; top: 20px; right: 20px; z-index: 50; display: flex; flex-direction: column; gap: 10px; pointer-events: none; }

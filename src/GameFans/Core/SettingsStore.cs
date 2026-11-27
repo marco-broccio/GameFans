@@ -10,6 +10,27 @@ public sealed class SettingsStore
 
     public AppSettings Current { get; private set; } = AppSettings.CreateDefault();
 
+    /// <summary>Last error writing the settings folder (null when writes work).</summary>
+    public static string? WriteError { get; private set; }
+
+    /// <summary>Writes and deletes a probe file to prove the data folder is writable.</summary>
+    public static string? CheckWritable()
+    {
+        try
+        {
+            Directory.CreateDirectory(Dir);
+            var probe = System.IO.Path.Combine(Dir, ".write-test");
+            File.WriteAllText(probe, DateTime.Now.ToString("O"));
+            File.Delete(probe);
+            WriteError = null;
+        }
+        catch (Exception ex)
+        {
+            WriteError = $"{ex.GetType().Name}: {ex.Message}";
+        }
+        return WriteError;
+    }
+
     public void Load()
     {
         try
@@ -43,8 +64,13 @@ public sealed class SettingsStore
             var tmp = FilePath + ".tmp";
             File.WriteAllText(tmp, JsonSerializer.Serialize(Current, Json.Pretty));
             File.Move(tmp, FilePath, true);
+            WriteError = null;
         }
-        catch (Exception ex) { Log.Write("Salvataggio impostazioni fallito: " + ex.Message); }
+        catch (Exception ex)
+        {
+            WriteError = $"{ex.GetType().Name}: {ex.Message}";
+            Log.Write("Salvataggio impostazioni fallito: " + WriteError);
+        }
     }
 }
 
@@ -65,6 +91,15 @@ public static class Log
                 File.AppendAllText(FilePath, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {msg}{Environment.NewLine}");
             }
         }
-        catch { }
+        catch (Exception ex)
+        {
+            // Fallback so problems with the data folder still leave a trace.
+            try
+            {
+                File.AppendAllText(System.IO.Path.Combine(System.IO.Path.GetTempPath(), "GameFans.log"),
+                    $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} [log principale non scrivibile: {ex.Message}] {msg}{Environment.NewLine}");
+            }
+            catch { }
+        }
     }
 }
