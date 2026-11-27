@@ -6,7 +6,8 @@ using Microsoft.Diagnostics.Tracing.Session;
 
 namespace GameFans.Core;
 
-public sealed record FpsReading(int Pid, string Process, double Current, double Min);
+/// <param name="FrameTimes">Time between consecutive frames (ms), oldest first, last few seconds.</param>
+public sealed record FpsReading(int Pid, string Process, double Current, double Min, double FrameTimeMs, double[] FrameTimes);
 
 /// <summary>
 /// Counts presented frames per process through ETW (the same events PresentMon uses):
@@ -27,6 +28,8 @@ public sealed class FpsMonitor : IDisposable
         /// in batches about once a second, so the arrival time is useless for measuring frame rate.
         /// </summary>
         public readonly Queue<double> Frames = new();
+        /// <summary>Longer history for the frame-time graph.</summary>
+        public readonly Queue<double> History = new();
         public long LastArrival;
         public double Min = double.MaxValue;
         public long LastSample;
@@ -87,10 +90,13 @@ public sealed class FpsMonitor : IDisposable
             // Keep one second of history, measured on the presentation clock.
             var latest = e.TimeStampRelativeMSec;
             while (c.Frames.Count > 0 && latest - c.Frames.Peek() > WindowMs) c.Frames.Dequeue();
+            c.History.Enqueue(latest);
+            while (c.History.Count > 0 && latest - c.History.Peek() > HistoryMs) c.History.Dequeue();
         }
     }
 
     private const double WindowMs = 1000;
+    private const double HistoryMs = 5000;
 
     /// <summary>Picks the process to measure and returns its frame rate.</summary>
     /// <param name="preferredExe">Exe of the active game, if any.</param>
@@ -107,7 +113,7 @@ public sealed class FpsMonitor : IDisposable
         {
             lock (c)
             {
-                if (now - c.LastArrival > window * 2.5) c.Frames.Clear();
+                if (now - c.LastArrival > window * 2.5) { c.Frames.Clear(); c.History.Clear(); }
                 if (c.Frames.Count == 0 && now - c.LastArrival > 30 * window) _counters.TryRemove(pid, out _);
             }
         }
@@ -126,8 +132,12 @@ public sealed class FpsMonitor : IDisposable
         }
 
         double fps;
+        double[] frameTimes;
         lock (counter)
         {
+            var h = counter.History.ToArray();
+            frameTimes = new double[Math.Max(0, h.Length - 1)];
+            for (var i = 1; i < h.Length; i++) frameTimes[i - 1] = h[i] - h[i - 1];
             // Frames between the first and last presentation of the last second.
             fps = 0;
             if (counter.Frames.Count >= 2)
@@ -144,7 +154,8 @@ public sealed class FpsMonitor : IDisposable
                     counter.Min = Math.Min(counter.Min, fps);
             }
         }
-        return new FpsReading(target, ProcessName(target), Math.Round(fps), counter.Min == double.MaxValue ? Math.Round(fps) : Math.Round(counter.Min));
+        return new FpsReading(target, ProcessName(target), Math.Round(fps), counter.Min == double.MaxValue ? Math.Round(fps) : Math.Round(counter.Min),
+            fps > 0 ? Math.Round(1000 / fps, 1) : 0, frameTimes);
     }
 
     public void ResetMin()

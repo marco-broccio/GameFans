@@ -149,6 +149,22 @@ public sealed class OverlaySettings
     public bool ShowCpuLoad { get; set; }
     public bool ShowFps { get; set; } = true;
     public bool ShowFpsMin { get; set; } = true;
+    public bool ShowGpuClock { get; set; }
+    public bool ShowGpuMemClock { get; set; }
+    public bool ShowVram { get; set; }
+    public bool ShowGpuPower { get; set; }
+    public bool ShowGpuFan { get; set; }
+    public bool ShowCpuClock { get; set; }
+    public bool ShowCpuPower { get; set; }
+    public bool ShowRam { get; set; }
+    public bool ShowGameRam { get; set; }
+    public bool ShowFrameTime { get; set; }
+    /// <summary>Frame-time graph: a flat line means smooth frame pacing, spikes are stutters.</summary>
+    public bool ShowGraph { get; set; }
+    /// <summary>Panel layout: show the GPU / CPU model as section titles.</summary>
+    public bool ShowNames { get; set; } = true;
+    /// <summary>"row" = one horizontal line, "panel" = vertical list. In panel mode Height is the height of one row.</summary>
+    public string Layout { get; set; } = "row";
     /// <summary>Locked overlays let mouse clicks through and can't be dragged.</summary>
     public bool Locked { get; set; }
     public int X { get; set; } = 24;

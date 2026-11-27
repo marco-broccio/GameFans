@@ -132,8 +132,20 @@ public sealed class HardwareService : IDisposable
         IsMotherboardEnabled = true,
         IsControllerEnabled = true,
         IsStorageEnabled = true,
+        IsMemoryEnabled = true,
     };
     private readonly IntelArcFans _arc = new();
+
+    // Extra sensors for the overlay.
+    public ISensor? GpuClock { get; private set; }
+    public ISensor? GpuMemClock { get; private set; }
+    public ISensor? VramUsed { get; private set; }
+    public ISensor? VramTotal { get; private set; }
+    public ISensor? GpuPowerPercent { get; private set; }
+    public ISensor? CpuClockAvg { get; private set; }
+    public List<ISensor> CpuCoreClocks { get; } = new();
+    public ISensor? RamUsed { get; private set; }
+    public ISensor? RamAvailable { get; private set; }
 
     public List<FanChannel> Fans { get; } = new();
     public List<IHardware> Storages { get; } = new();
@@ -187,6 +199,7 @@ public sealed class HardwareService : IDisposable
         Fans.Clear();
         Temperatures.Clear();
         Storages.Clear();
+        CpuCoreClocks.Clear();
         var pairedRpm = new HashSet<string>();
         var rpmOnly = new List<ISensor>();
 
@@ -227,6 +240,14 @@ public sealed class HardwareService : IDisposable
                           ?? h.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Temperature);
                 CpuLoad ??= h.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Load && s.Name == "CPU Total");
                 CpuPower ??= h.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Power && s.Name.Contains("Package"));
+                CpuClockAvg ??= h.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Clock && s.Name == "Cores (Average)");
+                CpuCoreClocks.AddRange(h.Sensors.Where(s => s.SensorType == SensorType.Clock && s.Name.StartsWith("Core #") && !s.Name.Contains("Effective")));
+            }
+            // Physical RAM (LibreHardwareMonitor also reports virtual memory as a separate device).
+            if (h.HardwareType == HardwareType.Memory && !h.Name.Contains("Virtual", StringComparison.OrdinalIgnoreCase))
+            {
+                RamUsed ??= h.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Data && s.Name == "Memory Used");
+                RamAvailable ??= h.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Data && s.Name == "Memory Available");
             }
         }
 
@@ -240,6 +261,12 @@ public sealed class HardwareService : IDisposable
                       ?? ss.FirstOrDefault(s => s.SensorType == SensorType.Load);
             GpuPower = ss.FirstOrDefault(s => s.SensorType == SensorType.Power && (s.Name.Contains("Package") || s.Name.Contains("Total")))
                        ?? ss.FirstOrDefault(s => s.SensorType == SensorType.Power);
+            GpuClock = ss.FirstOrDefault(s => s.SensorType == SensorType.Clock && s.Name == "GPU Core");
+            GpuMemClock = ss.FirstOrDefault(s => s.SensorType == SensorType.Clock && s.Name == "GPU Memory");
+            VramUsed = ss.FirstOrDefault(s => s.SensorType == SensorType.SmallData && s.Name == "GPU Memory Used")
+                       ?? ss.FirstOrDefault(s => s.SensorType == SensorType.SmallData && s.Name == "D3D Dedicated Memory Used");
+            VramTotal = ss.FirstOrDefault(s => s.SensorType == SensorType.SmallData && s.Name == "GPU Memory Total");
+            GpuPowerPercent = ss.FirstOrDefault(s => s.SensorType == SensorType.Load && s.Name == "GPU Power");
         }
 
         // Intel Arc: control through IGCL (LibreHardwareMonitor only reads them).

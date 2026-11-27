@@ -424,6 +424,10 @@ input[type=range]::-webkit-slider-thumb {
 .ov-preview .ovu { font-size: .55em; margin-right: .2em; }
 .ov-preview .ovsep { display: inline-block; width: 1.5px; height: .9em; margin: 0 .55em; background: linear-gradient(transparent, rgba(255, 255, 255, .35), transparent); }
 .ov-preview.flat .ovv, .ov-preview.flat .ovl, .ov-preview.flat .ovu { text-shadow: 0 0 2px #000, 0 0 3px #000, 1px 1px 2px #000 !important; }
+.ov-real { padding: 0 !important; border: none !important; background: none !important; overflow: visible !important; }
+.ov-real img { display: block; max-width: 100%; height: auto; image-rendering: auto; }
+.ov-group-title { font-size: 11px; text-transform: uppercase; letter-spacing: 1.2px; font-weight: 600; margin: 12px 0 6px; }
+.ov-scene { min-height: 230px; height: auto; padding: 24px; }
 .ov-items { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 4px 0 14px; border-bottom: 1px solid var(--line); }
 .ov-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: rgba(0, 0, 0, .18); cursor: pointer; transition: border-color .2s, background .2s; }
 .ov-item:hover { border-color: var(--line-2); }

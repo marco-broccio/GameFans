@@ -61,6 +61,7 @@ function onMessage(m) {
       if (changed && S.page === 'rgb') renderRgb();
       break;
     }
+    case 'overlayPreview': S.ovImage = m.data; if (S.page === 'overlay') updateOverlayPreview(); break;
     case 'fps': S.fps = m.data; if (S.page === 'overlay') updateOverlayPreview(); break;
     case 'reply': { const r = pending.get(m.id); if (r) { pending.delete(m.id); r(m.data); } break; }
   }
@@ -73,6 +74,8 @@ $('#nav').addEventListener('click', e => {
   if (a) go(a.dataset.page);
 });
 function go(page) {
+  // The host only renders the overlay preview while its page is open.
+  if ((page === 'overlay') !== (S.page === 'overlay')) api.send('overlayPage', { open: page === 'overlay' });
   S.page = page;
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.page === page));
   $$('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + page));
@@ -1007,6 +1010,11 @@ function rgbPreviewFrame(now) {
 requestAnimationFrame(rgbPreviewFrame);
 
 /* ================= overlay ================= */
+const OV_GROUPS = [
+  ['GPU', '#ff4696', [['showGpuLoad', 'Utilizzo %'], ['showGpuTemp', 'Temperatura'], ['showVram', 'VRAM usata'], ['showGpuClock', 'Frequenza'], ['showGpuMemClock', 'Freq. memoria'], ['showGpuPower', 'Potenza (W e %)'], ['showGpuFan', 'Ventola %']]],
+  ['CPU e memoria', '#00e5ff', [['showCpuLoad', 'Utilizzo %'], ['showCpuTemp', 'Temperatura'], ['showCpuClock', 'Frequenza'], ['showCpuPower', 'Potenza (W)'], ['showRam', 'RAM di sistema'], ['showGameRam', 'RAM del gioco']]],
+  ['FPS', '#78ffaa', [['showFps', 'FPS attuali'], ['showFpsMin', 'FPS minimo'], ['showFrameTime', 'Frametime (ms)'], ['showGraph', 'Grafico stabilità']]],
+];
 let overlaySendTimer = null, overlayPending = {};
 function sendOverlay(opts, immediate) {
   Object.assign(S.settings.overlay, opts);
@@ -1034,12 +1042,15 @@ function renderOverlay() {
     <div class="set-grid" style="margin-top:18px">
       <div class="glass card reveal" style="animation-delay:.05s">
         <h3>Contenuto</h3>
-        <div class="set-row"><div>Cosa mostrare<small>Scegli le voci; l'ordine è GPU · CPU · FPS</small></div>
-          <div class="row"><button class="btn small" data-ovpreset="all">Tutto</button><button class="btn small" data-ovpreset="fps">Solo FPS</button></div></div>
-        <div class="ov-items">
-          ${[['showGpuTemp', 'Temperatura GPU'], ['showGpuLoad', 'Uso GPU %'], ['showCpuTemp', 'Temperatura CPU'], ['showCpuLoad', 'Uso CPU %'], ['showFps', 'FPS attuali'], ['showFpsMin', 'FPS minimo']]
-            .map(([k, l]) => `<label class="ov-item ${k === 'showFpsMin' && !o.showFps ? 'disabled' : ''}"><input type="checkbox" data-ov="${k}" ${o[k] ? 'checked' : ''}><span>${l}</span></label>`).join('')}
-        </div>
+        <div class="set-row"><div>Formato<small>Riga: compatto su una linea · Pannello: elenco verticale</small></div>
+          <div class="seg"><button data-ovlayout="row" class="${o.layout !== 'panel' ? 'on' : ''}">Riga</button><button data-ovlayout="panel" class="${o.layout === 'panel' ? 'on' : ''}">Pannello</button></div></div>
+        <div class="set-row"><div>Cosa mostrare<small>Scegli le voci di ogni gruppo</small></div>
+          <div class="row"><button class="btn small" data-ovpreset="basic">Essenziale</button><button class="btn small" data-ovpreset="all">Tutto</button><button class="btn small" data-ovpreset="fps">Solo FPS</button></div></div>
+        ${OV_GROUPS.map(([title, color, items]) => `
+          <div class="ov-group-title" style="color:${color}">${title}</div>
+          <div class="ov-items">${items.map(([k, l]) => `<label class="ov-item ${k === 'showFpsMin' && !o.showFps ? 'disabled' : ''}"><input type="checkbox" data-ov="${k}" ${o[k] ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`).join('')}
+        <p class="fan-sub" style="margin:4px 0 12px">Grafico del frametime: una linea piatta vuol dire fotogrammi regolari, quindi gioco fluido; i picchi in rosso sono scatti.</p>
+        ${o.layout === 'panel' ? sw('showNames', 'Nomi di GPU e CPU', 'Nel pannello usa il modello come titolo di ogni gruppo') : ''}
         ${sw('onlyInGame', 'Solo durante i giochi', 'Si nasconde quando nessun gioco collegato è in esecuzione')}
         ${sw('locked', 'Blocca posizione', 'Non si sposta e i clic passano attraverso al gioco')}
         <div class="set-row"><div>FPS minimo<small>Si azzera da solo a ogni gioco · doppio clic sull'overlay per azzerarlo</small></div><button class="btn small" id="ovResetMin">Azzera ora</button></div>
@@ -1048,7 +1059,7 @@ function renderOverlay() {
       <div class="glass card reveal" style="animation-delay:.1s">
         <h3>Aspetto</h3>
         ${slider('width', 'Larghezza', 80, 800, ' px')}
-        ${slider('height', 'Altezza', 22, 160, ' px')}
+        ${o.layout === 'panel' ? slider('height', 'Altezza di ogni riga', 16, 60, ' px') : slider('height', 'Altezza', 22, 160, ' px')}
         ${slider('depth', 'Profondità', 0, 100, '%')}
         ${slider('opacity', 'Opacità', 20, 100, '%')}
         <p class="fan-sub" style="margin:10px 0 0">Profondità: 0% = solo testo con contorno, 100% = pannello pieno con ombra e rilievo.</p>
@@ -1060,9 +1071,15 @@ function renderOverlay() {
     if (c.dataset.ov === 'showFps') $('[data-ov="showFpsMin"]', el).closest('.ov-item').classList.toggle('disabled', !c.checked);
   }));
   $$('[data-ovpreset]', el).forEach(b => b.addEventListener('click', () => {
-    const all = b.dataset.ovpreset === 'all';
-    const v = { showGpuTemp: all, showGpuLoad: all, showCpuTemp: all, showCpuLoad: all, showFps: true, showFpsMin: all };
-    sendOverlay(v, true);
+    const keys = OV_GROUPS.flatMap(g => g[2].map(i => i[0]));
+    const on = { basic: ['showGpuTemp', 'showGpuLoad', 'showCpuTemp', 'showCpuLoad', 'showFps', 'showFpsMin'], all: keys, fps: ['showFps'] }[b.dataset.ovpreset];
+    sendOverlay(Object.fromEntries(keys.map(k => [k, on.includes(k)])), true);
+    renderOverlay();
+  }));
+  $$('[data-ovlayout]', el).forEach(b => b.addEventListener('click', () => {
+    const panel = b.dataset.ovlayout === 'panel';
+    // Height means "whole overlay" in row mode and "one row" in panel mode: pick a sensible value.
+    sendOverlay({ layout: b.dataset.ovlayout, height: panel ? 26 : 46, width: panel ? Math.min(o.width, 320) : Math.max(o.width, 300) }, true);
     renderOverlay();
   }));
   $$('[data-ovr]', el).forEach(r => r.addEventListener('input', () => {
@@ -1076,6 +1093,15 @@ function renderOverlay() {
 
 function updateOverlayPreview() {
   const box = $('#ovPreview'); if (!box || !S.settings) return;
+  // In the app the preview is the real overlay, drawn by the same code.
+  if (S.ovImage) {
+    box.className = 'ov-preview ov-real';
+    box.removeAttribute('style');
+    box.style.opacity = S.settings.overlay.opacity / 100;
+    box.innerHTML = `<img src="${S.ovImage.image}" width="${S.ovImage.width}" height="${S.ovImage.height}" alt="">`;
+    updateOverlayStatus();
+    return;
+  }
   const o = S.settings.overlay, st = S.state, f = S.fps;
   const depth = o.depth / 100;
   const n = v => v == null ? '—' : Math.round(v);
@@ -1115,7 +1141,11 @@ function updateOverlayPreview() {
   // Shrink text until it fits, like the real overlay.
   let size = fontPx;
   while (box.scrollWidth > box.clientWidth && size > 7) { size *= 0.92; box.style.fontSize = size + 'px'; }
+  updateOverlayStatus();
+}
 
+function updateOverlayStatus() {
+  const o = S.settings.overlay, f = S.fps;
   const status = $('#ovStatus');
   if (status) status.innerHTML = !o.enabled ? 'Overlay disattivato'
     : f?.error ? `<span style="color:var(--red)">Misura FPS non disponibile: ${esc(f.error)}</span>`

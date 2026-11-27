@@ -136,6 +136,7 @@ public sealed class MainForm : Form
 
         var reading = _fps.Running ? _fps.Read(_lastActive?.GameExe) : null;
         var st = _lastState;
+        var data = BuildOverlayData(st, reading);
 
         if (OverlayWanted())
         {
@@ -148,12 +149,58 @@ public sealed class MainForm : Form
                 _overlay.Show();
             }
             else if (!_overlay.Visible) _overlay.Show();
-            _overlay.ShowData(new OverlayData(st?.CpuTemp, st?.GpuTemp, reading?.Current, reading?.Min, st?.CpuLoad, st?.GpuLoad));
+            _overlay.ShowData(data);
         }
         else if (_overlay is { Visible: true }) _overlay.Hide();
 
         if (_webReady && Visible && WindowState != FormWindowState.Minimized)
+        {
             Send("fps", new { fps = reading?.Current, min = reading?.Min, process = reading?.Process, running = _fps.Running, error = _fps.Error, shown = _overlay?.Visible ?? false });
+            if (_overlayPageOpen) SendOverlayPreview(data);
+        }
+    }
+
+    private bool _overlayPageOpen;
+    private int _gameRamPid;
+    private double? _gameRamMb;
+    private DateTime _gameRamAt;
+
+    private OverlayData BuildOverlayData(EngineState? st, FpsReading? reading)
+    {
+        // Memory of the measured game process, refreshed once a second.
+        if (reading != null && (reading.Pid != _gameRamPid || (DateTime.UtcNow - _gameRamAt).TotalSeconds >= 1))
+        {
+            _gameRamPid = reading.Pid;
+            _gameRamAt = DateTime.UtcNow;
+            try { using var p = Process.GetProcessById(reading.Pid); _gameRamMb = p.WorkingSet64 / 1048576.0; }
+            catch { _gameRamMb = null; }
+        }
+        var x = st?.Extra;
+        return new OverlayData
+        {
+            GpuTemp = st?.GpuTemp, GpuLoad = st?.GpuLoad, GpuClock = x?.GpuClock, GpuMemClock = x?.GpuMemClock,
+            VramUsedMb = x?.VramUsedMb, GpuPowerW = st?.GpuPower, GpuPowerPct = x?.GpuPowerPercent, GpuFanPct = x?.GpuFanPercent,
+            CpuTemp = st?.CpuTemp, CpuLoad = st?.CpuLoad, CpuClock = x?.CpuClock, CpuPowerW = st?.CpuPower,
+            RamUsedGb = x?.RamUsedGb, GameRamMb = reading != null ? _gameRamMb : null,
+            Fps = reading?.Current, FpsMin = reading?.Min, FrameTimeMs = reading?.FrameTimeMs,
+            FrameTimes = reading?.FrameTimes ?? Array.Empty<double>(),
+            GpuName = st?.GpuName ?? "GPU", CpuName = st?.CpuName ?? "CPU",
+        };
+    }
+
+    /// <summary>The Overlay page shows the real renderer's output, so the preview is exact.</summary>
+    private void SendOverlayPreview(OverlayData data)
+    {
+        try
+        {
+            var cfg = _store.Current.Overlay;
+            var size = OverlayPainter.PreferredSize(cfg);
+            using var bmp = OverlayPainter.Render(cfg, data, size.Width, size.Height);
+            using var ms = new MemoryStream();
+            bmp.Save(ms, System.Drawing.Imaging.ImageFormat.Png);
+            Send("overlayPreview", new { image = "data:image/png;base64," + Convert.ToBase64String(ms.ToArray()), width = size.Width, height = size.Height });
+        }
+        catch (Exception ex) { Log.Write("Anteprima overlay: " + ex.Message); }
     }
 
     private void ApplyOverlaySettings()
@@ -439,15 +486,14 @@ public sealed class MainForm : Form
                             {
                                 case "enabled": o.Enabled = prop.Value.GetBoolean(); break;
                                 case "onlyInGame": o.OnlyInGame = prop.Value.GetBoolean(); break;
-                                case "showGpuTemp": o.ShowGpuTemp = prop.Value.GetBoolean(); break;
-                                case "showGpuLoad": o.ShowGpuLoad = prop.Value.GetBoolean(); break;
-                                case "showCpuTemp": o.ShowCpuTemp = prop.Value.GetBoolean(); break;
-                                case "showCpuLoad": o.ShowCpuLoad = prop.Value.GetBoolean(); break;
-                                case "showFps": o.ShowFps = prop.Value.GetBoolean(); break;
-                                case "showFpsMin": o.ShowFpsMin = prop.Value.GetBoolean(); break;
+                                // Every "showXxx" switch maps to the ShowXxx property.
+                                case var n when n.StartsWith("show") && prop.Value.ValueKind is JsonValueKind.True or JsonValueKind.False:
+                                    typeof(OverlaySettings).GetProperty(char.ToUpperInvariant(n[0]) + n[1..])?.SetValue(o, prop.Value.GetBoolean());
+                                    break;
+                                case "layout": o.Layout = prop.Value.GetString() == "panel" ? "panel" : "row"; break;
                                 case "locked": o.Locked = prop.Value.GetBoolean(); break;
                                 case "width": o.Width = Math.Clamp(prop.Value.GetInt32(), 60, 1200); break;
-                                case "height": o.Height = Math.Clamp(prop.Value.GetInt32(), 20, 300); break;
+                                case "height": o.Height = Math.Clamp(prop.Value.GetInt32(), 16, 300); break;
                                 case "depth": o.Depth = Math.Clamp(prop.Value.GetInt32(), 0, 100); break;
                                 case "opacity": o.Opacity = Math.Clamp(prop.Value.GetInt32(), 20, 100); break;
                                 case "resetPosition":
@@ -491,6 +537,11 @@ public sealed class MainForm : Form
 
                 case "openLightingSettings":
                     Process.Start(new ProcessStartInfo("ms-settings:personalization-lighting") { UseShellExecute = true });
+                    break;
+
+                case "overlayPage":
+                    _overlayPageOpen = P("open").GetBoolean();
+                    if (_overlayPageOpen) OverlayTick();
                     break;
 
                 case "resetFpsMin":

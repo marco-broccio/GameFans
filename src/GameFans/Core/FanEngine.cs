@@ -6,6 +6,11 @@ public sealed record FanState(
     string Id, string Name, string DefaultName, string Hardware, string Group, bool Hidden,
     double? Rpm, double? Percent, bool Controlled, bool HasTach, bool Controllable, double Min, double Max, string Mode);
 
+/// <summary>Extra readings used by the overlay.</summary>
+public sealed record HwExtra(
+    double? GpuClock, double? GpuMemClock, double? VramUsedMb, double? VramTotalMb, double? GpuPowerPercent, double? GpuFanPercent,
+    double? CpuClock, double? RamUsedGb, double? RamTotalGb);
+
 public sealed record ActiveInfo(string ProfileId, string ProfileName, string Color, string Reason, string? Game, string? GameExe);
 
 public sealed record EngineState(
@@ -13,7 +18,7 @@ public sealed record EngineState(
     string CpuName, double? CpuTemp, double? CpuLoad, double? CpuPower,
     string GpuName, double? GpuTemp, double? GpuHotspot, double? GpuLoad, double? GpuPower,
     List<FanState> Fans, List<TempSensor> Sensors, ActiveInfo Active, List<string> RunningGames,
-    bool Failsafe, bool ConflictGcc, string? Identify, PowerSnapshot? Power);
+    bool Failsafe, bool ConflictGcc, string? Identify, PowerSnapshot? Power, HwExtra? Extra);
 
 /// <summary>
 /// Owns the hardware on a dedicated thread. Resolves the active profile
@@ -260,9 +265,28 @@ public sealed class FanEngine : IDisposable
             _hw.CpuName, R(_hw.CpuTemp?.Value), R(_hw.CpuLoad?.Value), R(_hw.CpuPower?.Value),
             _hw.GpuName, R(_hw.GpuTemp?.Value), R(_hw.GpuHotspot?.Value), R(_hw.GpuLoad?.Value), R(_hw.GpuPower?.Value),
             fanStates, _hw.Opened ? _hw.TempSnapshot().ToList() : new(), active, runningGames, failsafe, _gccRunning, _identifyId,
-            _hw.Opened ? _power.Compute(_hw, s.PsuEfficiency) : null));
+            _hw.Opened ? _power.Compute(_hw, s.PsuEfficiency) : null,
+            _hw.Opened ? Extra() : null));
 
         static double? R(float? v) => v is float x && !float.IsNaN(x) ? Math.Round(x, 1) : null;
+    }
+
+    private HwExtra Extra()
+    {
+        static double? V(LibreHardwareMonitor.Hardware.ISensor? s) => s?.Value is float v && !float.IsNaN(v) ? v : null;
+        var gpuFans = _hw.Fans.Where(f => f.IsGpu && f.CanControl).Select(f => f.Applied ?? f.ReportedPercent).Where(p => p.HasValue).ToList();
+        var cpuClock = V(_hw.CpuClockAvg);
+        if (cpuClock is null or 0)
+        {
+            var cores = _hw.CpuCoreClocks.Select(V).Where(v => v > 0).ToList();
+            cpuClock = cores.Count > 0 ? cores.Max() : null;
+        }
+        var ramUsed = V(_hw.RamUsed);
+        var ramAvail = V(_hw.RamAvailable);
+        return new HwExtra(
+            V(_hw.GpuClock), V(_hw.GpuMemClock), V(_hw.VramUsed), V(_hw.VramTotal), V(_hw.GpuPowerPercent),
+            gpuFans.Count > 0 ? gpuFans.Average() : null,
+            cpuClock, ramUsed, ramUsed + ramAvail);
     }
 
     private static string DefaultLabel(FanChannel f)
