@@ -136,6 +136,7 @@ public sealed class HardwareService : IDisposable
     private readonly IntelArcFans _arc = new();
 
     public List<FanChannel> Fans { get; } = new();
+    public List<IHardware> Storages { get; } = new();
     public List<ISensor> Temperatures { get; } = new();
     public string MotherboardName { get; private set; } = "";
     public string CpuName { get; private set; } = "CPU";
@@ -185,6 +186,7 @@ public sealed class HardwareService : IDisposable
     {
         Fans.Clear();
         Temperatures.Clear();
+        Storages.Clear();
         var pairedRpm = new HashSet<string>();
         var rpmOnly = new List<ISensor>();
 
@@ -197,6 +199,7 @@ public sealed class HardwareService : IDisposable
         {
             if (h.HardwareType == HardwareType.Motherboard) MotherboardName = h.Name;
             if (h.HardwareType == HardwareType.Cpu) CpuName = h.Name;
+            if (h.HardwareType == HardwareType.Storage) Storages.Add(h);
 
             foreach (var s in h.Sensors)
             {

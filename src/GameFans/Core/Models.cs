@@ -72,6 +72,7 @@ public sealed class AppSettings
     public double FailsafeGpu { get; set; } = 87;
     public int GameExitDelaySec { get; set; } = 15;
     public OverlaySettings Overlay { get; set; } = new();
+    public RgbSettings Rgb { get; set; } = new();
 
     public static AppSettings CreateDefault()
     {
@@ -109,6 +110,28 @@ public sealed class AppSettings
         });
         return s;
     }
+}
+
+public sealed class RgbZoneSettings
+{
+    public string Id { get; set; } = "";
+    /// <summary>off, static, breathing, flash, doubleflash, cycle (controller) · rainbow, wave, gradient, comet, temperature, profile (animated by the app).</summary>
+    public string Mode { get; set; } = "static";
+    public string Color { get; set; } = "#00E5FF";
+    public string Color2 { get; set; } = "#FF2E88";
+    public int Brightness { get; set; } = 100;
+    /// <summary>1 (slow) – 10 (fast).</summary>
+    public int Speed { get; set; } = 5;
+    public int LedCount { get; set; } = 30;
+    public string TempSource { get; set; } = "cpu";
+}
+
+public sealed class RgbSettings
+{
+    /// <summary>Off = GameFans never touches the lighting (BIOS / saved lighting stays).</summary>
+    public bool Enabled { get; set; }
+    public bool Sync { get; set; } = true;
+    public List<RgbZoneSettings> Zones { get; set; } = new();
 }
 
 public sealed class OverlaySettings

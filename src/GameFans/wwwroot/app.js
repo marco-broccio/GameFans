@@ -55,6 +55,12 @@ function onMessage(m) {
     case 'update': S.update = m.data; renderUpdate(); break;
     case 'app': S.app = m.data; $('#version').textContent = 'v' + m.data.version; if (S.page === 'dashboard') renderDashboard(); break;
     case 'toast': onActiveToast(m.data); break;
+    case 'rgb': {
+      const changed = JSON.stringify(S.rgb) !== JSON.stringify(m.data);
+      S.rgb = m.data;
+      if (changed && S.page === 'rgb') renderRgb();
+      break;
+    }
     case 'fps': S.fps = m.data; if (S.page === 'overlay') updateOverlayPreview(); break;
     case 'reply': { const r = pending.get(m.id); if (r) { pending.delete(m.id); r(m.data); } break; }
   }
@@ -73,7 +79,7 @@ function go(page) {
   render(page);
 }
 function render(page = S.page) {
-  ({ dashboard: renderDashboard, fans: renderFans, profiles: renderProfiles, games: renderGames, overlay: renderOverlay, settings: renderSettings })[page]?.();
+  ({ dashboard: renderDashboard, fans: renderFans, profiles: renderProfiles, games: renderGames, rgb: renderRgb, overlay: renderOverlay, settings: renderSettings })[page]?.();
 }
 
 /* ================= spinning fans ================= */
@@ -149,6 +155,9 @@ function onSettings(data) {
     // The editor's controls must point at the new draft, otherwise they edit a stale copy.
     if (replaced) renderEditor();
   }
+  // These pages update their own state while sliders are dragged: a full redraw would interrupt the drag.
+  else if (S.page === 'overlay') updateOverlayPreview();
+  else if (S.page === 'rgb') { if (!$('#page-rgb').childElementCount) renderRgb(); }
   else render();
 }
 
@@ -173,6 +182,7 @@ function liveUpdate() {
     gauge('cpu', st.cpuTemp, st.cpuLoad, st.cpuPower);
     gauge('gpu', st.gpuTemp, st.gpuLoad, st.gpuPower, st.gpuHotspot);
     drawChart();
+    updatePower();
   }
   if (S.page === 'profiles') updateCurveNow();
 }
@@ -236,8 +246,64 @@ function renderDashboard() {
         </div>
         <div class="pct"><div class="bar"><i data-pctbar="${esc(f.id)}"></i></div><span class="num" data-pct="${esc(f.id)}"></span></div>
       </div>`).join('')}
+    </div>
+    <h2>Consumi</h2>
+    <div class="glass card power-card reveal" id="powerCard">
+      <div class="power-top">
+        <div class="power-total">
+          <small>Potenza del sistema</small>
+          <div><b class="num" id="pwTotal">—</b><span>W</span></div>
+          <div class="power-sub">Dalla presa ≈ <b class="num" id="pwWall">—</b> W <span class="fan-sub">· alimentatore al <span id="pwEff">90</span>%</span></div>
+        </div>
+        <div class="power-side">
+          <div class="stat"><small>Misurato dai sensori</small><b class="num" id="pwMeasured">—</b></div>
+          <div class="stat"><small>Energia da avvio app</small><b class="num" id="pwEnergy">—</b></div>
+        </div>
+      </div>
+      <div class="power-bar" id="pwBar"></div>
+      <div class="power-list" id="pwList"></div>
+      <p class="fan-sub" style="margin:14px 0 0">CPU e GPU sono letti dai sensori. Scheda madre, RAM, dischi e ventole non hanno sensori di potenza: i loro valori sono stimati dall'attività attuale.</p>
     </div>`;
   liveUpdate();
+}
+
+const POWER_COLORS = { cpu: '#00e5ff', gpu: '#ff2e88', board: '#8b5cff', ram: '#3ddc97', storage: '#ffb020', fans: '#5ab8ff', other: '#8a94a6' };
+
+function updatePower() {
+  const p = S.state?.power, card = $('#powerCard');
+  if (!card) return;
+  if (!p) { card.classList.add('hidden'); return; }
+  card.classList.remove('hidden');
+  animateNumber($('#pwTotal'), p.dcTotal);
+  $('#pwWall').textContent = fmt(p.wallEstimate);
+  $('#pwEff').textContent = Math.round(p.psuEfficiency * 100);
+  const measured = p.items.filter(i => i.measured).reduce((a, i) => a + i.watts, 0);
+  $('#pwMeasured').textContent = `${fmt(measured)} W · ${fmt(100 * measured / Math.max(1, p.dcTotal))}%`;
+  $('#pwEnergy').textContent = p.sessionWh >= 1000 ? fmt(p.sessionWh / 1000, 2) + ' kWh' : fmt(p.sessionWh) + ' Wh';
+
+  const bar = $('#pwBar'), list = $('#pwList');
+  // Build once, then only resize, so widths animate smoothly.
+  if (bar.childElementCount !== p.items.length) {
+    bar.innerHTML = p.items.map(i => `<i data-pk="${i.key}" style="background:${POWER_COLORS[i.key] ?? '#8a94a6'}" title="${esc(i.name)}"></i>`).join('');
+    list.innerHTML = p.items.map(i => `
+      <div class="pw-row" data-pr="${i.key}">
+        <span class="pw-dot" style="background:${POWER_COLORS[i.key] ?? '#8a94a6'}"></span>
+        <div class="pw-name"><b>${esc(i.name)}</b><small>${esc(i.detail)}</small></div>
+        <span class="badge ${i.measured ? 'live' : ''}">${i.measured ? 'Misurato' : 'Stimato'}</span>
+        <b class="num pw-w"></b>
+        <div class="pw-mini"><i style="background:${POWER_COLORS[i.key] ?? '#8a94a6'}"></i></div>
+      </div>`).join('');
+  }
+  const max = Math.max(...p.items.map(i => i.watts), 1);
+  for (const i of p.items) {
+    const seg = $(`[data-pk="${i.key}"]`, bar);
+    if (seg) seg.style.flexGrow = Math.max(0.001, i.watts);
+    const row = $(`[data-pr="${i.key}"]`, list);
+    if (row) {
+      $('.pw-w', row).textContent = (i.measured ? '' : '≈ ') + fmt(i.watts) + ' W';
+      $('.pw-mini i', row).style.width = (100 * i.watts / max) + '%';
+    }
+  }
 }
 
 function gaugeCard(key, label, name, l1, l2) {
@@ -737,6 +803,193 @@ async function pickRunning() {
   }));
 }
 
+/* ================= RGB ================= */
+const RGB_HW_MODES = [
+  ['off', 'Spento'], ['static', 'Statico'], ['breathing', 'Respiro'], ['flash', 'Lampeggio'], ['doubleflash', 'Doppio lampo'], ['cycle', 'Ciclo colori'],
+];
+const RGB_SW_MODES = [
+  ['rainbow', 'Arcobaleno'], ['wave', 'Onda'], ['gradient', 'Sfumatura'], ['comet', 'Cometa'], ['temperature', 'Temperatura'], ['profile', 'Colore profilo'],
+];
+const RGB_SWATCHES = ['#FF0000', '#FF7A00', '#FFD400', '#3DDC97', '#00E5FF', '#0050FF', '#8B5CFF', '#FF2E88', '#FFFFFF'];
+let rgbSendTimer = null;
+const rgbDirty = new Set();
+
+function rgbZoneCfg(id) {
+  const zones = (S.settings.rgb.zones ??= []);
+  let z = zones.find(x => x.id === id);
+  if (!z) { z = { id, mode: 'static', color: '#00E5FF', color2: '#FF2E88', brightness: 100, speed: 5, ledCount: 30, tempSource: 'cpu' }; zones.push(z); }
+  return z;
+}
+
+function rgbZones() { return S.rgb?.zones ?? []; }
+
+/* Change one setting; in sync mode it applies to every zone (LED count stays per header). */
+function rgbChange(zoneId, key, value) {
+  const targets = S.settings.rgb.sync && key !== 'ledCount' ? rgbZones().map(z => z.id) : [zoneId];
+  for (const id of targets) { rgbZoneCfg(id)[key] = value; rgbDirty.add(id); }
+  clearTimeout(rgbSendTimer);
+  rgbSendTimer = setTimeout(() => {
+    api.send('setRgbZones', { zones: [...rgbDirty].map(id => rgbZoneCfg(id)) });
+    rgbDirty.clear();
+  }, 120);
+}
+
+function renderRgb() {
+  const el = $('#page-rgb'), s = S.settings, st = S.rgb;
+  if (!s) { el.innerHTML = '<div class="spinner"></div>'; return; }
+  const r = s.rgb;
+  const zones = rgbZones();
+  let body;
+  if (!r.enabled) {
+    body = `<div class="glass empty reveal">${ICONS.bolt}<h3>Controllo RGB disattivato</h3>
+      <p>Finché è spento, GameFans non tocca l'illuminazione: resta quella del BIOS o del software Gigabyte.<br>Le modifiche non vengono mai salvate nel controller: allo spegnimento del PC torna l'illuminazione di prima.</p>
+      <button class="btn primary" id="rgbEnable">Attiva il controllo RGB</button></div>`;
+  } else if (!st?.available) {
+    body = `<div class="alert err"><div><b>Controller RGB non disponibile.</b> ${esc(st?.error ?? 'Ricerca in corso…')}
+      <br><small>Se è aperto GIGABYTE Control Center (o RGB Fusion), chiudilo: un solo programma alla volta può comandare i LED.</small></div></div>`;
+  } else {
+    const cards = r.sync
+      ? [rgbCard({ id: zones[0].id, name: 'Tutte le zone', addressable: zones.some(z => z.addressable), all: zones })]
+      : zones.map(z => rgbCard(z));
+    body = `
+      <div class="glass card rgb-device reveal">
+        <div><small>Controller</small><b>${esc(st.product)}</b></div>
+        <div><small>Firmware</small><b>${esc(st.firmware)}</b></div>
+        <div><small>Zone</small><b>${zones.length}</b></div>
+        <div class="row" style="margin-left:auto"><span class="fan-sub">Stesse impostazioni per tutte le zone</span>
+          <label class="switch"><input type="checkbox" id="rgbSync" ${r.sync ? 'checked' : ''}><span></span></label></div>
+      </div>
+      <div class="rgb-cards">${cards.join('')}</div>`;
+  }
+
+  el.innerHTML = `
+    <div class="head"><div><h1>RGB</h1><p class="subtitle">LED della scheda madre e di tutto ciò che è collegato ai suoi header RGB e ARGB.</p></div>
+      <label class="switch" style="transform:scale(1.25)"><input type="checkbox" id="rgbMaster" ${r.enabled ? 'checked' : ''}><span></span></label></div>
+    ${body}`;
+
+  $('#rgbMaster', el).addEventListener('change', e => { r.enabled = e.target.checked; api.send('setRgb', { options: { enabled: r.enabled } }); renderRgb(); });
+  $('#rgbEnable', el)?.addEventListener('click', () => { r.enabled = true; api.send('setRgb', { options: { enabled: true } }); renderRgb(); });
+  $('#rgbSync', el)?.addEventListener('change', e => {
+    r.sync = e.target.checked;
+    api.send('setRgb', { options: { sync: r.sync } });
+    if (r.sync && zones.length) {
+      // Align every zone on the first one.
+      const first = rgbZoneCfg(zones[0].id);
+      for (const k of ['mode', 'color', 'color2', 'brightness', 'speed', 'tempSource']) rgbChange(zones[0].id, k, first[k]);
+    }
+    renderRgb();
+  });
+  bindRgbCards(el);
+}
+
+function rgbCard(z) {
+  const c = rgbZoneCfg(z.id);
+  const sw = RGB_SW_MODES.some(m => m[0] === c.mode);
+  const usesColor = !['off', 'cycle', 'rainbow', 'temperature', 'profile'].includes(c.mode);
+  const usesColor2 = ['wave', 'gradient', 'comet'].includes(c.mode);
+  const usesSpeed = !['off', 'static', 'gradient', 'temperature'].includes(c.mode) || (c.mode === 'gradient' && !z.addressable);
+  const chips = list => list.map(([k, v]) => `<button class="chip ${c.mode === k ? 'on' : ''}" data-rmode="${k}">${v}</button>`).join('');
+  const colorRow = (key, label) => `<div class="field"><label>${label}</label><div class="rgb-colors">
+      <label class="color-pick" style="background:${c[key]}"><input type="color" value="${c[key]}" data-rcolor="${key}"></label>
+      ${RGB_SWATCHES.map(h => `<i class="sw-dot ${c[key].toUpperCase() === h ? 'on' : ''}" style="background:${h}" data-rsw="${key}" data-hex="${h}"></i>`).join('')}
+    </div></div>`;
+  const ledZones = (z.all ?? [z]).filter(x => x.addressable);
+
+  return `<div class="glass card rgb-card reveal" data-rzone="${esc(z.id)}">
+    <div class="rgb-card-head"><div><b>${esc(z.name)}</b><small>${z.all ? z.all.map(x => esc(x.name)).join(' · ') : z.addressable ? 'Striscia indirizzabile (ARGB 5V)' : 'Striscia RGB 12V (un colore)'}</small></div>
+      ${sw ? '<span class="badge live">Animato dall\'app</span>' : '<span class="badge">Effetto del controller</span>'}</div>
+    <div class="strip" data-strip="${esc(z.id)}" data-n="${z.addressable ? Math.min(60, c.ledCount) : 12}" data-solid="${z.addressable ? 0 : 1}"></div>
+    <div class="field"><label>Effetti del controller</label><div class="chips">${chips(RGB_HW_MODES)}</div></div>
+    <div class="field"><label>Effetti animati ${z.addressable ? '' : '<span class="fan-sub">(su RGB 12V tutta la striscia ha lo stesso colore)</span>'}</label><div class="chips">${chips(RGB_SW_MODES)}</div></div>
+    <div class="rgb-grid">
+      ${usesColor ? colorRow('color', usesColor2 ? 'Colore 1' : 'Colore') : ''}
+      ${usesColor2 ? colorRow('color2', 'Colore 2') : ''}
+      ${c.mode === 'temperature' ? `<div class="field"><label>Temperatura di riferimento</label><select data-rtemp>
+          <option value="cpu" ${c.tempSource === 'cpu' ? 'selected' : ''}>CPU</option><option value="gpu" ${c.tempSource === 'gpu' ? 'selected' : ''}>GPU</option>
+          <option value="max" ${c.tempSource === 'max' ? 'selected' : ''}>La più calda</option></select>
+          <p class="fan-sub" style="margin:8px 0 0">Blu sotto 35°, verde intorno ai 60°, rosso oltre 85°.</p></div>` : ''}
+      ${c.mode === 'profile' ? '<p class="fan-sub">Usa il colore del profilo ventole attivo: cambia da solo quando parte un gioco.</p>' : ''}
+      ${c.mode !== 'off' ? `<div class="ov-slider"><div class="row" style="justify-content:space-between"><span>Intensità</span><b class="num" data-rv="brightness">${c.brightness}%</b></div>
+        <input type="range" min="0" max="100" value="${c.brightness}" data-rr="brightness" data-unit="%"></div>` : ''}
+      ${usesSpeed ? `<div class="ov-slider"><div class="row" style="justify-content:space-between"><span>Velocità</span><b class="num" data-rv="speed">${c.speed}</b></div>
+        <input type="range" min="1" max="10" value="${c.speed}" data-rr="speed" data-unit=""></div>` : ''}
+      ${ledZones.map(lz => { const lc = rgbZoneCfg(lz.id); return `<div class="ov-slider"><div class="row" style="justify-content:space-between"><span>LED su ${esc(lz.name)}</span><b class="num" data-rv="led-${esc(lz.id)}">${lc.ledCount}</b></div>
+        <input type="range" min="1" max="${Math.min(lz.maxLeds, 300)}" value="${lc.ledCount}" data-rled="${esc(lz.id)}"></div>`; }).join('')}
+    </div>
+  </div>`;
+}
+
+function bindRgbCards(el) {
+  $$('.rgb-card', el).forEach(card => {
+    const id = card.dataset.rzone;
+    $$('[data-rmode]', card).forEach(b => b.addEventListener('click', () => { rgbChange(id, 'mode', b.dataset.rmode); renderRgb(); }));
+    $$('[data-rcolor]', card).forEach(i => i.addEventListener('input', () => {
+      i.parentElement.style.background = i.value;
+      rgbChange(id, i.dataset.rcolor, i.value.toUpperCase());
+    }));
+    $$('[data-rsw]', card).forEach(d => d.addEventListener('click', () => { rgbChange(id, d.dataset.rsw, d.dataset.hex); renderRgb(); }));
+    $$('[data-rr]', card).forEach(r => r.addEventListener('input', () => {
+      $(`[data-rv="${r.dataset.rr}"]`, card).textContent = r.value + r.dataset.unit;
+      rgbChange(id, r.dataset.rr, +r.value);
+    }));
+    $$('[data-rled]', card).forEach(r => r.addEventListener('input', () => {
+      $(`[data-rv="led-${r.dataset.rled}"]`, card).textContent = r.value;
+      rgbChange(r.dataset.rled, 'ledCount', +r.value);
+      const strip = $('[data-strip]', card);
+      if (strip && strip.dataset.solid === '0') { strip.dataset.n = Math.min(60, +r.value); strip.innerHTML = ''; }
+    }));
+    $('[data-rtemp]', card)?.addEventListener('change', e => rgbChange(id, 'tempSource', e.target.value));
+  });
+}
+
+/* Preview: same math as the app's animated effects, plus an approximation of the controller effects. */
+function hexRgb(h) { const n = parseInt((h || '#000000').slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function mixRgb(a, b, k) { k = Math.max(0, Math.min(1, k)); return a.map((v, i) => v + (b[i] - v) * k); }
+function hsvRgb(h) { h = ((h % 360) + 360) % 360; const x = 1 - Math.abs(h / 60 % 2 - 1); const t = h < 60 ? [1, x, 0] : h < 120 ? [x, 1, 0] : h < 180 ? [0, 1, x] : h < 240 ? [0, x, 1] : h < 300 ? [x, 0, 1] : [1, 0, x]; return t.map(v => v * 255); }
+function tempRgb(t) {
+  const stops = [[35, [0, 90, 255]], [50, [0, 229, 255]], [62, [61, 220, 80]], [74, [255, 176, 0]], [85, [255, 30, 30]]];
+  if (t <= stops[0][0]) return stops[0][1];
+  for (let i = 1; i < stops.length; i++) if (t <= stops[i][0]) return mixRgb(stops[i - 1][1], stops[i][1], (t - stops[i - 1][0]) / (stops[i][0] - stops[i - 1][0]));
+  return stops.at(-1)[1];
+}
+function rgbPreviewColor(c, x, n, t) {
+  const c1 = hexRgb(c.color), c2 = hexRgb(c.color2), sp = 0.15 + c.speed * 0.12, bri = c.brightness / 100;
+  let v;
+  switch (c.mode) {
+    case 'off': return [10, 12, 18];
+    case 'static': v = c1; break;
+    case 'breathing': v = c1.map(q => q * (0.5 - 0.5 * Math.cos(t * Math.PI * 2 / (0.4 + (10 - c.speed) * 0.25)))); break;
+    case 'flash': v = (t % (0.9 + (10 - c.speed) * 0.2)) < 0.12 ? c1 : [0, 0, 0]; break;
+    case 'doubleflash': { const p = t % (1.1 + (10 - c.speed) * 0.2); v = p < 0.1 || (p > 0.25 && p < 0.35) ? c1 : [0, 0, 0]; break; }
+    case 'cycle': v = hsvRgb(t * 360 / (1.2 + (10 - c.speed) * 0.4)); break;
+    case 'rainbow': v = hsvRgb((x - t * sp * 0.5) * 360); break;
+    case 'wave': v = mixRgb(c1, c2, 0.5 + 0.5 * Math.sin((x * 2 - t * sp) * Math.PI * 2)); break;
+    case 'gradient': v = mixRgb(c1, c2, n === 1 ? 0.5 + 0.5 * Math.sin(t * sp * Math.PI) : x); break;
+    case 'comet': { const pos = (t * sp * 0.6) % 1; let d = pos - x; if (d < 0) d += 1; v = mixRgb(c2.map(q => q * 0.12), c1, Math.max(0, 1 - d * Math.max(4, n / 6))); break; }
+    case 'temperature': { const st = S.state; const tt = c.tempSource === 'gpu' ? st?.gpuTemp : c.tempSource === 'max' ? Math.max(st?.cpuTemp ?? 0, st?.gpuTemp ?? 0) : st?.cpuTemp; v = tempRgb(tt ?? 40); break; }
+    case 'profile': v = hexRgb(S.state?.active?.color ?? '#00e5ff').map(q => q * (0.75 + 0.25 * Math.sin(t * sp * Math.PI))); break;
+    default: v = c1;
+  }
+  return v.map(q => q * bri);
+}
+function rgbPreviewFrame(now) {
+  if (S.page === 'rgb') {
+    const t = now / 1000;
+    $$('#page-rgb [data-strip]').forEach(strip => {
+      const card = strip.closest('.rgb-card'), id = card.dataset.rzone;
+      const c = rgbZoneCfg(id), n = +strip.dataset.n, solid = strip.dataset.solid === '1';
+      if (strip.childElementCount !== n) strip.innerHTML = '<i></i>'.repeat(n);
+      [...strip.children].forEach((led, i) => {
+        const [r, g, b] = rgbPreviewColor(c, solid ? 0 : i / n, solid ? 1 : n, t).map(Math.round);
+        led.style.background = `rgb(${r},${g},${b})`;
+        led.style.boxShadow = `0 0 ${8 + (r + g + b) / 40}px rgba(${r},${g},${b},.8)`;
+      });
+    });
+  }
+  requestAnimationFrame(rgbPreviewFrame);
+}
+requestAnimationFrame(rgbPreviewFrame);
+
 /* ================= overlay ================= */
 let overlaySendTimer = null, overlayPending = {};
 function sendOverlay(opts, immediate) {
@@ -915,6 +1168,10 @@ const Mock = {
     this.settings = {
       version: 1, defaultProfileId: 'bios', startWithWindows: false, minimizeToTray: true, autoUpdate: true, notifications: true,
       rampUpPerSec: 10, rampDownPerSec: 3, failsafeCpu: 95, failsafeGpu: 87, gameExitDelaySec: 15, fanLabels: {}, fanGroups: {}, hiddenFans: [],
+      rgb: { enabled: true, sync: false, zones: [
+        { id: 'argb1', mode: 'rainbow', color: '#00E5FF', color2: '#FF2E88', brightness: 100, speed: 5, ledCount: 30, tempSource: 'cpu' },
+        { id: 'argb2', mode: 'comet', color: '#FF2E88', color2: '#8B5CFF', brightness: 90, speed: 6, ledCount: 24, tempSource: 'cpu' },
+        { id: 'ledc', mode: 'breathing', color: '#00E5FF', color2: '#FF2E88', brightness: 80, speed: 4, ledCount: 1, tempSource: 'cpu' }] },
       overlay: { enabled: true, onlyInGame: true, fpsOnly: false, locked: false, x: 24, y: 24, width: 300, height: 46, depth: 60, opacity: 90 },
       profiles: [
         { id: 'bios', name: 'BIOS', color: '#8a94a6', builtIn: true, groups: {}, fans: {} },
@@ -927,6 +1184,10 @@ const Mock = {
     setTimeout(() => {
       onMessage({ type: 'app', data: { version: '0.1.0-preview', repo: 'https://github.com/marco-broccio/GameFans' } });
       onMessage({ type: 'update', data: { current: '0.1.0', state: 'dev', progress: 0, installed: false } });
+      onMessage({ type: 'rgb', data: { enabled: true, available: true, error: null, product: 'IT5701-GIGABYTE V8.0.37.2', firmware: '8.0.37.2', zones: [
+        { id: 'argb1', name: 'ARGB_V2_1 / ARGB_V2_3', addressable: true, maxLeds: 256 },
+        { id: 'argb2', name: 'ARGB_V2_2', addressable: true, maxLeds: 256 },
+        { id: 'ledc', name: 'LED_C (RGB 12V)', addressable: false, maxLeds: 1 }] } });
       this.push();
     }, 50);
     setInterval(() => this.tick(), 1000);
@@ -956,6 +1217,19 @@ const Mock = {
       sensors: [{ id: '/amdcpu/0/temperature/2', name: 'Core (Tctl/Tdie)', hardware: 'AMD Ryzen 7 9850X3D', kind: 'Cpu', value: cpuT }, { id: '/gpu-nvidia/0/temperature/0', name: 'GPU Core', hardware: 'NVIDIA GeForce RTX 5070 Ti', kind: 'GpuNvidia', value: gpuT }],
       active: { profileId: p.id, profileName: p.name, color: p.color, reason: g ? 'game' : 'default', game: g?.name ?? null, gameExe: g?.exe ?? null },
       runningGames: g ? [g.exe] : [], failsafe: false, conflictGcc: false, identify: null,
+      power: (() => {
+        const items = [
+          { key: 'cpu', name: 'Processore', watts: g ? 88 : 32, measured: true, detail: 'AMD Ryzen 7 9850X3D' },
+          { key: 'gpu', name: 'Scheda video', watts: g ? 270 : 22, measured: true, detail: 'NVIDIA GeForce RTX 5070 Ti' },
+          { key: 'board', name: 'Scheda madre', watts: 15 + (g ? 8.8 : 3.2), measured: false, detail: 'chipset, VRM, USB, audio, rete' },
+          { key: 'ram', name: 'Memoria', watts: 7, measured: false, detail: '2 × DDR5' },
+          { key: 'storage', name: 'Archiviazione', watts: 12.5, measured: false, detail: '1 NVMe · 2 HDD' },
+          { key: 'fans', name: 'Ventole', watts: g ? 6 : 3, measured: false, detail: '3 in rotazione' },
+          { key: 'other', name: 'Periferiche USB e RGB', watts: 6, measured: false, detail: 'stima fissa' },
+        ];
+        const dc = items.reduce((a, i) => a + i.watts, 0);
+        return { items, dcTotal: dc, wallEstimate: dc / 0.9, psuEfficiency: 0.9, sessionWh: this.t * 0.1 };
+      })(),
     } });
     this.fpsMin = g ? Math.min(this.fpsMin ?? 999, 128 + Math.round(Math.random() * 14)) : null;
     onMessage({ type: 'fps', data: { fps: g ? 138 + Math.round(Math.random() * 8) : null, min: this.fpsMin, process: g ? 'Le Mans Ultimate' : null, running: true, error: null, shown: !!g } });
@@ -971,6 +1245,8 @@ const Mock = {
       case 'setFan': if (m.label != null) s.fanLabels[m.id] = m.label; if (m.group) s.fanGroups[m.id] = m.group; if (m.hidden != null) { s.hiddenFans = s.hiddenFans.filter(x => x !== m.id); if (m.hidden) s.hiddenFans.push(m.id); } break;
       case 'setOptions': Object.assign(s, m.options); break;
       case 'setOverlay': Object.assign(s.overlay, m.options); delete s.overlay.resetPosition; break;
+      case 'setRgb': Object.assign(s.rgb, m.options); break;
+      case 'setRgbZones': for (const z of m.zones) { const i = s.rgb.zones.findIndex(x => x.id === z.id); i >= 0 ? s.rgb.zones[i] = clone(z) : s.rgb.zones.push(clone(z)); } break;
       case 'scanSteam': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [{ appId: '2399420', name: 'Le Mans Ultimate', exes: [{ exe: 'Le Mans Ultimate.exe', path: 'C:\\x', size: 9e7 }], icon: null }] }), 600); return;
       case 'runningApps': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [] }), 300); return;
       case 'browseExe': onMessage({ type: 'reply', id: m.id, data: null }); return;

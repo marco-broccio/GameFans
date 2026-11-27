@@ -13,7 +13,7 @@ public sealed record EngineState(
     string CpuName, double? CpuTemp, double? CpuLoad, double? CpuPower,
     string GpuName, double? GpuTemp, double? GpuHotspot, double? GpuLoad, double? GpuPower,
     List<FanState> Fans, List<TempSensor> Sensors, ActiveInfo Active, List<string> RunningGames,
-    bool Failsafe, bool ConflictGcc, string? Identify);
+    bool Failsafe, bool ConflictGcc, string? Identify, PowerSnapshot? Power);
 
 /// <summary>
 /// Owns the hardware on a dedicated thread. Resolves the active profile
@@ -23,6 +23,7 @@ public sealed class FanEngine : IDisposable
 {
     private readonly SettingsStore _store;
     private readonly HardwareService _hw = new();
+    private readonly PowerEstimator _power = new();
     private readonly BlockingCollection<Action> _queue = new();
     private readonly Thread _thread;
     private volatile bool _running = true;
@@ -258,7 +259,8 @@ public sealed class FanEngine : IDisposable
             _hw.Opened, _error, _hw.MotherboardName,
             _hw.CpuName, R(_hw.CpuTemp?.Value), R(_hw.CpuLoad?.Value), R(_hw.CpuPower?.Value),
             _hw.GpuName, R(_hw.GpuTemp?.Value), R(_hw.GpuHotspot?.Value), R(_hw.GpuLoad?.Value), R(_hw.GpuPower?.Value),
-            fanStates, _hw.Opened ? _hw.TempSnapshot().ToList() : new(), active, runningGames, failsafe, _gccRunning, _identifyId));
+            fanStates, _hw.Opened ? _hw.TempSnapshot().ToList() : new(), active, runningGames, failsafe, _gccRunning, _identifyId,
+            _hw.Opened ? _power.Compute(_hw) : null));
 
         static double? R(float? v) => v is float x && !float.IsNaN(x) ? Math.Round(x, 1) : null;
     }

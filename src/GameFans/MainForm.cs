@@ -23,6 +23,7 @@ public sealed class MainForm : Form
     private volatile ActiveInfo? _lastActive;
     private volatile EngineState? _lastState;
     private readonly FpsMonitor _fps = new();
+    private readonly RgbService _rgb;
     private OverlayForm? _overlay;
     private readonly System.Windows.Forms.Timer _overlayTimer = new() { Interval = 500 };
     private const int HotkeyOverlay = 0x4746;
@@ -44,8 +45,22 @@ public sealed class MainForm : Form
         if (writeError != null) Log.Write("Cartella dati non scrivibile: " + writeError);
         _store.Load();
         _engine = new FanEngine(_store);
+        _rgb = new RgbService(BoardName());
+        _rgb.StatusChanged += st =>
+        {
+            Send("rgb", st);
+            // Make sure every detected zone has saved settings the UI can edit.
+            if (st.Available && st.Zones.Any(z => _store.Current.Rgb.Zones.All(s => s.Id != z.Id)))
+                Mutate(s =>
+                {
+                    foreach (var z in st.Zones.Where(z => s.Rgb.Zones.All(x => x.Id != z.Id)))
+                        s.Rgb.Zones.Add(new RgbZoneSettings { Id = z.Id, LedCount = z.Addressable ? 30 : 1 });
+                });
+        };
+        _rgb.Apply(CloneRgb(_store.Current.Rgb));
         _engine.StateUpdated += s =>
         {
+            _rgb.SetContext(s.CpuTemp, s.GpuTemp, s.Active.Color);
             _lastState = s;
             if (_webReady && Visible && WindowState != FormWindowState.Minimized) Send("state", s);
         };
@@ -88,6 +103,21 @@ public sealed class MainForm : Form
             };
             hello.Start();
         }
+    }
+
+    // ---------- RGB ----------
+
+    private static RgbSettings CloneRgb(RgbSettings s) =>
+        JsonSerializer.Deserialize<RgbSettings>(JsonSerializer.Serialize(s, Json.Options), Json.Options)!;
+
+    private static string BoardName()
+    {
+        try
+        {
+            using var q = new System.Management.ManagementObjectSearcher("SELECT Product FROM Win32_BaseBoard");
+            return q.Get().Cast<System.Management.ManagementObject>().Select(o => o["Product"]?.ToString()).FirstOrDefault() ?? "";
+        }
+        catch { return ""; }
     }
 
     // ---------- overlay ----------
@@ -277,6 +307,7 @@ public sealed class MainForm : Form
                     _webReady = true;
                     Send("app", new { version = _updater.CurrentVersion, repo = Updater.RepoUrl, admin = Elevation.IsAdmin(), driver = Driver.PawnIoInstalled(), dataDir = SettingsStore.Dir, writeError = SettingsStore.WriteError });
                     Send("update", _updater.Status);
+                    Send("rgb", _rgb.Status);
                     _engine.Post(SendSettings);
                     break;
 
@@ -422,6 +453,36 @@ public sealed class MainForm : Form
                     });
                     break;
 
+                case "setRgb":
+                    var ro = P("options");
+                    Mutate(s =>
+                    {
+                        foreach (var prop in ro.EnumerateObject())
+                        {
+                            if (prop.Name == "enabled") s.Rgb.Enabled = prop.Value.GetBoolean();
+                            if (prop.Name == "sync") s.Rgb.Sync = prop.Value.GetBoolean();
+                        }
+                        _rgb.Apply(CloneRgb(s.Rgb));
+                    });
+                    break;
+
+                case "setRgbZones":
+                    // The UI sends the full settings of the zones it changed (all of them when in sync).
+                    var zones = Json.Deserialize<List<RgbZoneSettings>>(P("zones")) ?? new();
+                    Mutate(s =>
+                    {
+                        foreach (var z in zones)
+                        {
+                            z.Brightness = Math.Clamp(z.Brightness, 0, 100);
+                            z.Speed = Math.Clamp(z.Speed, 1, 10);
+                            z.LedCount = Math.Clamp(z.LedCount, 1, 1024);
+                            var i = s.Rgb.Zones.FindIndex(x => x.Id == z.Id);
+                            if (i >= 0) s.Rgb.Zones[i] = z; else s.Rgb.Zones.Add(z);
+                        }
+                        _rgb.Apply(CloneRgb(s.Rgb));
+                    });
+                    break;
+
                 case "resetFpsMin":
                     _fps.ResetMin();
                     break;
@@ -544,6 +605,7 @@ public sealed class MainForm : Form
         try { UnregisterHotKey(Handle, HotkeyOverlay); } catch { }
         _overlay?.Close();
         _fps.Dispose();   // stops the ETW session
+        _rgb.Dispose();   // animated zones are left on a static color
         _engine.Dispose(); // releases every fan back to BIOS control
         if (_updater.HasPending)
         {
