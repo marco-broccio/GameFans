@@ -51,6 +51,14 @@ public sealed class SettingsStore
         // The built-in BIOS profile must always exist.
         if (!Current.Profiles.Any(p => p.Id == "bios"))
             Current.Profiles.Insert(0, new Profile { Id = "bios", Name = "BIOS", Color = "#8a94a6", BuiltIn = true });
+        if (Current.Overlay.FpsOnly)
+        {
+            // Old "Solo FPS" switch → the new per-item choices.
+            var o = Current.Overlay;
+            o.ShowGpuTemp = o.ShowGpuLoad = o.ShowCpuTemp = o.ShowCpuLoad = o.ShowFpsMin = false;
+            o.ShowFps = true;
+            o.FpsOnly = false;
+        }
         if (!Current.Profiles.Any(p => p.Id == Current.DefaultProfileId))
             Current.DefaultProfileId = "bios";
         Save();

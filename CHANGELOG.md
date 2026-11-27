@@ -1,10 +1,9 @@
 ## Novità
 
-- **RGB**: controllo dei LED collegati alla scheda madre (controller Gigabyte RGB Fusion 2 USB / ITE IT5702)
-  - zone rilevate automaticamente; su B650 EAGLE: ARGB_V2_1/3, ARGB_V2_2 e LED_C (RGB 12V)
-  - effetti del controller: spento, statico, respiro, lampeggio, doppio lampo, ciclo colori
-  - effetti animati dall'app: arcobaleno, onda, sfumatura, cometa, colore in base alla temperatura di CPU o GPU, colore del profilo ventole attivo
-  - intensità, velocità, due colori, numero di LED per striscia, stesse impostazioni per tutte le zone oppure zona per zona
-  - nessuna modifica viene salvata nel controller: allo spegnimento del PC torna l'illuminazione precedente
-- **Consumi**: nuova card in dashboard con la potenza totale del sistema, il dettaglio per componente (misurato o stimato), la stima dalla presa e l'energia consumata
-- I cursori di Overlay e RGB non si interrompono più durante il trascinamento
+- **Overlay**: scegli una per una le voci da mostrare: temperatura e uso % della GPU, temperatura e uso % della CPU, FPS attuali, FPS minimo. Pulsanti rapidi "Tutto" e "Solo FPS".
+- **RGB**: se l'Illuminazione dinamica di Windows 11 comanda il controller (e quindi sovrascrive i colori), la pagina RGB lo segnala e apre direttamente le impostazioni giuste. Quando la disattivi, GameFans riprende i LED da solo.
+- RGB: negli effetti Arcobaleno e Ciclo colori una nota spiega che i colori non si scelgono.
+
+## Correzioni
+
+- FPS minimo: conta solo mentre il gioco è in primo piano e ignora i cali sotto 5 FPS (caricamenti, alt-tab, pausa), che davano valori come "(13-1)".

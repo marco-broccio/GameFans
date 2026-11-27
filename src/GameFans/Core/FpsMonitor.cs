@@ -122,7 +122,10 @@ public sealed class FpsMonitor : IDisposable
             if (now - counter.LastSample >= window / 2)
             {
                 counter.LastSample = now;
-                if (fps >= 1 && now >= counter.MinFrom) counter.Min = Math.Min(counter.Min, fps);
+                // Only real gameplay counts: the game must be in front, and near-zero rates
+                // (loading screens, alt-tab, pause) are not a meaningful minimum.
+                if (fps >= 5 && now >= counter.MinFrom && ForegroundPid() == target)
+                    counter.Min = Math.Min(counter.Min, fps);
             }
         }
         return new FpsReading(target, ProcessName(target), Math.Round(fps), counter.Min == double.MaxValue ? Math.Round(fps) : Math.Round(counter.Min));

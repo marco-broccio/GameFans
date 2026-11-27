@@ -139,8 +139,14 @@ public sealed class OverlaySettings
     public bool Enabled { get; set; }
     /// <summary>Show only while a bound game is running.</summary>
     public bool OnlyInGame { get; set; } = true;
-    /// <summary>Show only the current FPS (no temperatures, no minimum).</summary>
+    /// <summary>Legacy (≤0.5.0): "only current FPS". Migrated to the Show* flags on load.</summary>
     public bool FpsOnly { get; set; }
+    public bool ShowGpuTemp { get; set; } = true;
+    public bool ShowGpuLoad { get; set; }
+    public bool ShowCpuTemp { get; set; } = true;
+    public bool ShowCpuLoad { get; set; }
+    public bool ShowFps { get; set; } = true;
+    public bool ShowFpsMin { get; set; } = true;
     /// <summary>Locked overlays let mouse clicks through and can't be dragged.</summary>
     public bool Locked { get; set; }
     public int X { get; set; } = 24;

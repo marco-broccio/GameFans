@@ -4,7 +4,7 @@ using System.Diagnostics;
 namespace GameFans.Core;
 
 public sealed record RgbZoneInfo(string Id, string Name, bool Addressable, int MaxLeds);
-public sealed record RgbStatus(bool Enabled, bool Available, string? Error, string? Product, string? Firmware, List<RgbZoneInfo> Zones);
+public sealed record RgbStatus(bool Enabled, bool Available, string? Error, string? Product, string? Firmware, List<RgbZoneInfo> Zones, bool WindowsLighting);
 
 /// <summary>
 /// Owns the RGB controller on its own thread. Controller effects are sent once;
@@ -37,7 +37,54 @@ public sealed class RgbService : IDisposable
     }
 
     public RgbStatus Status => new(_cfg.Enabled, _ctl != null, _error, _ctl?.Product, _ctl?.Firmware,
-        _ctl?.Zones.Select(z => new RgbZoneInfo(z.Id, z.Name, z.Addressable, z.MaxLeds)).ToList() ?? new());
+        _ctl?.Zones.Select(z => new RgbZoneInfo(z.Id, z.Name, z.Addressable, z.MaxLeds)).ToList() ?? new(), _windowsLighting);
+
+    private bool _windowsLighting;
+    private DateTime _lastLightingCheck;
+
+    /// <summary>
+    /// Windows 11 Dynamic Lighting drives LampArray devices (this controller exposes one) and
+    /// overwrites our colors while it is on for the device.
+    /// </summary>
+    public static bool WindowsDynamicLightingActive()
+    {
+        try
+        {
+            using var root = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Lighting");
+            if (root == null) return false;
+            if (Convert.ToInt32(root.GetValue("AmbientLightingEnabled", 0)) == 0) return false;
+            using var devices = root.OpenSubKey("Devices");
+            if (devices == null) return true;
+            var ours = devices.GetSubKeyNames().Where(n => n.Contains("VID_048D", StringComparison.OrdinalIgnoreCase)).ToList();
+            if (ours.Count == 0) return false;
+            return ours.Any(n =>
+            {
+                using var k = devices.OpenSubKey(n);
+                return Convert.ToInt32(k?.GetValue("AmbientLightingEnabled", 1) ?? 1) != 0;
+            });
+        }
+        catch { return false; }
+    }
+
+    private void CheckWindowsLighting(bool force = false)
+    {
+        if (!force && (DateTime.UtcNow - _lastLightingCheck).TotalSeconds < 5) return;
+        _lastLightingCheck = DateTime.UtcNow;
+        var now = WindowsDynamicLightingActive();
+        if (now == _windowsLighting && !force) return;
+        var released = _windowsLighting && !now;
+        _windowsLighting = now;
+        if (now) Log.Write("RGB: Illuminazione dinamica di Windows attiva su questo controller");
+        if (released && _ctl != null)
+        {
+            // Windows let go: take the LEDs back with the current settings.
+            Log.Write("RGB: Illuminazione dinamica disattivata, riapplico gli effetti");
+            _ctl.Reacquire();
+            _lastSolid.Clear();
+            foreach (var zone in _ctl.Zones) ApplyZone(zone, ZoneCfg(zone.Id));
+        }
+        Notify();
+    }
 
     public void SetContext(double? cpu, double? gpu, string profileColor)
     {
@@ -65,7 +112,7 @@ public sealed class RgbService : IDisposable
         if (_ctl == null) { Notify(); return; }
         _lastSolid.Clear();
         foreach (var zone in _ctl.Zones) ApplyZone(zone, ZoneCfg(zone.Id));
-        Notify();
+        CheckWindowsLighting(force: true);
     });
 
     private void Notify() => StatusChanged?.Invoke(Status);
@@ -106,6 +153,7 @@ public sealed class RgbService : IDisposable
                 try { a(); } catch (Exception ex) { Log.Write("RGB: " + ex.Message); }
                 continue;
             }
+            if (_ctl != null && _cfg.Enabled) CheckWindowsLighting();
             if (!animated) continue;
             try { Frame(sw.Elapsed.TotalSeconds); }
             catch (Exception ex)

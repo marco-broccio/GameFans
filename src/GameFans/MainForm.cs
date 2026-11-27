@@ -148,7 +148,7 @@ public sealed class MainForm : Form
                 _overlay.Show();
             }
             else if (!_overlay.Visible) _overlay.Show();
-            _overlay.ShowData(new OverlayData(st?.CpuTemp, st?.GpuTemp, reading?.Current, reading?.Min));
+            _overlay.ShowData(new OverlayData(st?.CpuTemp, st?.GpuTemp, reading?.Current, reading?.Min, st?.CpuLoad, st?.GpuLoad));
         }
         else if (_overlay is { Visible: true }) _overlay.Hide();
 
@@ -438,7 +438,12 @@ public sealed class MainForm : Form
                             {
                                 case "enabled": o.Enabled = prop.Value.GetBoolean(); break;
                                 case "onlyInGame": o.OnlyInGame = prop.Value.GetBoolean(); break;
-                                case "fpsOnly": o.FpsOnly = prop.Value.GetBoolean(); break;
+                                case "showGpuTemp": o.ShowGpuTemp = prop.Value.GetBoolean(); break;
+                                case "showGpuLoad": o.ShowGpuLoad = prop.Value.GetBoolean(); break;
+                                case "showCpuTemp": o.ShowCpuTemp = prop.Value.GetBoolean(); break;
+                                case "showCpuLoad": o.ShowCpuLoad = prop.Value.GetBoolean(); break;
+                                case "showFps": o.ShowFps = prop.Value.GetBoolean(); break;
+                                case "showFpsMin": o.ShowFpsMin = prop.Value.GetBoolean(); break;
                                 case "locked": o.Locked = prop.Value.GetBoolean(); break;
                                 case "width": o.Width = Math.Clamp(prop.Value.GetInt32(), 60, 1200); break;
                                 case "height": o.Height = Math.Clamp(prop.Value.GetInt32(), 20, 300); break;
@@ -481,6 +486,10 @@ public sealed class MainForm : Form
                         }
                         _rgb.Apply(CloneRgb(s.Rgb));
                     });
+                    break;
+
+                case "openLightingSettings":
+                    Process.Start(new ProcessStartInfo("ms-settings:personalization-lighting") { UseShellExecute = true });
                     break;
 
                 case "resetFpsMin":

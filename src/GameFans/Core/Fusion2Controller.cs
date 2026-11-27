@@ -293,6 +293,13 @@ public sealed class Fusion2Controller : IDisposable
         Send(0x28, (byte)(1 << zone.EffectLed), (byte)((1 << zone.EffectLed) >> 8));
     }
 
+    /// <summary>After another program (Windows Dynamic Lighting) drove the LEDs: turn its lamp-array mode off again.</summary>
+    public void Reacquire()
+    {
+        if ((SupportFlags & 0x02) != 0) Send(0x48, 0x00);
+        _builtinMaskKnown = false;
+    }
+
     public void Dispose()
     {
         try { _stream.Dispose(); } catch { }

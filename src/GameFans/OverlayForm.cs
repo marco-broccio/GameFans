@@ -6,7 +6,7 @@ using GameFans.Core;
 
 namespace GameFans;
 
-public sealed record OverlayData(double? CpuTemp, double? GpuTemp, double? Fps, double? FpsMin);
+public sealed record OverlayData(double? CpuTemp, double? GpuTemp, double? Fps, double? FpsMin, double? CpuLoad = null, double? GpuLoad = null);
 
 /// <summary>
 /// Small always-on-top HUD drawn as a per-pixel-alpha layered window, so text stays crisp
@@ -164,21 +164,28 @@ public sealed class OverlayForm : Form
 
         string Fmt(double? v) => v is null ? "—" : Math.Round(v.Value).ToString("0");
 
-        if (_cfg.FpsOnly)
+        var label = Color.FromArgb(150, 160, 190);
+        var load = Color.FromArgb(215, 222, 240);
+
+        void Group(string name, bool showTemp, double? temp, bool showLoad, double? usage)
         {
-            segments.Add((Fmt(_data.Fps), Color.White, false));
-            segments.Add((" FPS", Color.FromArgb(150, 160, 190), true));
+            if (!showTemp && !showLoad) return;
+            if (segments.Count > 0) segments.Add(("   ", Color.White, true));
+            segments.Add((name + " ", label, true));
+            if (showTemp) segments.Add((Fmt(temp) + "°", TempColor(temp), false));
+            if (showTemp && showLoad) segments.Add((" ", Color.White, true));
+            if (showLoad) segments.Add((Fmt(usage) + "%", load, false));
         }
-        else
+
+        Group("GPU", _cfg.ShowGpuTemp, _data.GpuTemp, _cfg.ShowGpuLoad, _data.GpuLoad);
+        Group("CPU", _cfg.ShowCpuTemp, _data.CpuTemp, _cfg.ShowCpuLoad, _data.CpuLoad);
+        if (_cfg.ShowFps)
         {
-            segments.Add(("GPU ", Color.FromArgb(150, 160, 190), true));
-            segments.Add((Fmt(_data.GpuTemp) + "°", TempColor(_data.GpuTemp), false));
-            segments.Add(("   CPU ", Color.FromArgb(150, 160, 190), true));
-            segments.Add((Fmt(_data.CpuTemp) + "°", TempColor(_data.CpuTemp), false));
-            segments.Add(("   ", Color.White, true));
-            segments.Add(($"({Fmt(_data.Fps)}-{Fmt(_data.FpsMin)})", Color.White, false));
-            segments.Add((" FPS", Color.FromArgb(150, 160, 190), true));
+            if (segments.Count > 0) segments.Add(("   ", Color.White, true));
+            segments.Add((_cfg.ShowFpsMin ? $"({Fmt(_data.Fps)}-{Fmt(_data.FpsMin)})" : Fmt(_data.Fps), Color.White, false));
+            segments.Add((" FPS", label, true));
         }
+        if (segments.Count == 0) segments.Add(("GameFans", label, true));
 
         // Fit: largest font that fits the box, height first.
         var size = area.Height * 0.52f;

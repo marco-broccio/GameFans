@@ -418,6 +418,12 @@ input[type=range]::-webkit-slider-thumb {
 }
 .ov-preview small { font-family: "Segoe UI", sans-serif; font-size: .7em; color: #96a0be; }
 .ov-preview.flat b, .ov-preview.flat small { text-shadow: 0 0 2px #000, 0 0 3px #000, 1px 1px 2px #000; }
+.ov-items { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 4px 0 14px; border-bottom: 1px solid var(--line); }
+.ov-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: rgba(0, 0, 0, .18); cursor: pointer; transition: border-color .2s, background .2s; }
+.ov-item:hover { border-color: var(--line-2); }
+.ov-item:has(input:checked) { border-color: rgba(0, 229, 255, .5); background: rgba(0, 229, 255, .08); }
+.ov-item input { accent-color: var(--cyan); width: 16px; height: 16px; }
+.ov-item.disabled { opacity: .4; pointer-events: none; }
 .ov-status { padding: 14px 20px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); }
 .ov-slider { padding: 12px 0; border-bottom: 1px solid var(--line); }
 .ov-slider:last-of-type { border-bottom: none; }

@@ -852,6 +852,9 @@ function renderRgb() {
       ? [rgbCard({ id: zones[0].id, name: 'Tutte le zone', addressable: zones.some(z => z.addressable), all: zones })]
       : zones.map(z => rgbCard(z));
     body = `
+      ${st.windowsLighting ? `<div class="alert warn" style="justify-content:space-between;gap:16px"><div><b>L'Illuminazione dinamica di Windows sta comandando questi LED</b> e sovrascrive i colori di GameFans.
+        <br><small>Nelle Impostazioni di Windows apri il controller Gigabyte (IT5701) e disattiva "Usa Illuminazione dinamica su questo dispositivo". GameFans riprende il controllo da solo entro pochi secondi.</small></div>
+        <button class="btn primary small" id="rgbWinSettings">Apri Illuminazione dinamica</button></div>` : ''}
       <div class="glass card rgb-device reveal">
         <div><small>Controller</small><b>${esc(st.product)}</b></div>
         <div><small>Firmware</small><b>${esc(st.firmware)}</b></div>
@@ -868,6 +871,7 @@ function renderRgb() {
     ${body}`;
 
   $('#rgbMaster', el).addEventListener('change', e => { r.enabled = e.target.checked; api.send('setRgb', { options: { enabled: r.enabled } }); renderRgb(); });
+  $('#rgbWinSettings', el)?.addEventListener('click', () => api.send('openLightingSettings'));
   $('#rgbEnable', el)?.addEventListener('click', () => { r.enabled = true; api.send('setRgb', { options: { enabled: true } }); renderRgb(); });
   $('#rgbSync', el)?.addEventListener('change', e => {
     r.sync = e.target.checked;
@@ -909,6 +913,7 @@ function rgbCard(z) {
           <option value="max" ${c.tempSource === 'max' ? 'selected' : ''}>La più calda</option></select>
           <p class="fan-sub" style="margin:8px 0 0">Blu sotto 35°, verde intorno ai 60°, rosso oltre 85°.</p></div>` : ''}
       ${c.mode === 'profile' ? '<p class="fan-sub">Usa il colore del profilo ventole attivo: cambia da solo quando parte un gioco.</p>' : ''}
+      ${['rainbow', 'cycle'].includes(c.mode) ? '<p class="fan-sub">Questo effetto passa da solo per tutti i colori. Per sceglierne uno usa Statico, Respiro, Lampeggio, Onda, Sfumatura o Cometa.</p>' : ''}
       ${c.mode !== 'off' ? `<div class="ov-slider"><div class="row" style="justify-content:space-between"><span>Intensità</span><b class="num" data-rv="brightness">${c.brightness}%</b></div>
         <input type="range" min="0" max="100" value="${c.brightness}" data-rr="brightness" data-unit="%"></div>` : ''}
       ${usesSpeed ? `<div class="ov-slider"><div class="row" style="justify-content:space-between"><span>Velocità</span><b class="num" data-rv="speed">${c.speed}</b></div>
@@ -1018,8 +1023,12 @@ function renderOverlay() {
     <div class="set-grid" style="margin-top:18px">
       <div class="glass card reveal" style="animation-delay:.05s">
         <h3>Contenuto</h3>
-        <div class="set-row"><div>Mostra<small>Il formato completo è GPU · CPU · (FPS attuali-minimo)</small></div>
-          <div class="seg"><button data-ovmode="full" class="${o.fpsOnly ? '' : 'on'}">Completo</button><button data-ovmode="fps" class="${o.fpsOnly ? 'on' : ''}">Solo FPS</button></div></div>
+        <div class="set-row"><div>Cosa mostrare<small>Scegli le voci; l'ordine è GPU · CPU · FPS</small></div>
+          <div class="row"><button class="btn small" data-ovpreset="all">Tutto</button><button class="btn small" data-ovpreset="fps">Solo FPS</button></div></div>
+        <div class="ov-items">
+          ${[['showGpuTemp', 'Temperatura GPU'], ['showGpuLoad', 'Uso GPU %'], ['showCpuTemp', 'Temperatura CPU'], ['showCpuLoad', 'Uso CPU %'], ['showFps', 'FPS attuali'], ['showFpsMin', 'FPS minimo']]
+            .map(([k, l]) => `<label class="ov-item ${k === 'showFpsMin' && !o.showFps ? 'disabled' : ''}"><input type="checkbox" data-ov="${k}" ${o[k] ? 'checked' : ''}><span>${l}</span></label>`).join('')}
+        </div>
         ${sw('onlyInGame', 'Solo durante i giochi', 'Si nasconde quando nessun gioco collegato è in esecuzione')}
         ${sw('locked', 'Blocca posizione', 'Non si sposta e i clic passano attraverso al gioco')}
         <div class="set-row"><div>FPS minimo<small>Si azzera da solo a ogni gioco · doppio clic sull'overlay per azzerarlo</small></div><button class="btn small" id="ovResetMin">Azzera ora</button></div>
@@ -1035,14 +1044,19 @@ function renderOverlay() {
       </div>
     </div>`;
 
-  $$('[data-ov]', el).forEach(c => c.addEventListener('change', () => sendOverlay({ [c.dataset.ov]: c.checked }, true)));
+  $$('[data-ov]', el).forEach(c => c.addEventListener('change', () => {
+    sendOverlay({ [c.dataset.ov]: c.checked }, true);
+    if (c.dataset.ov === 'showFps') $('[data-ov="showFpsMin"]', el).closest('.ov-item').classList.toggle('disabled', !c.checked);
+  }));
+  $$('[data-ovpreset]', el).forEach(b => b.addEventListener('click', () => {
+    const all = b.dataset.ovpreset === 'all';
+    const v = { showGpuTemp: all, showGpuLoad: all, showCpuTemp: all, showCpuLoad: all, showFps: true, showFpsMin: all };
+    sendOverlay(v, true);
+    renderOverlay();
+  }));
   $$('[data-ovr]', el).forEach(r => r.addEventListener('input', () => {
     $(`[data-ovv="${r.dataset.ovr}"]`, el).textContent = r.value + r.dataset.unit;
     sendOverlay({ [r.dataset.ovr]: +r.value });
-  }));
-  $$('[data-ovmode]', el).forEach(b => b.addEventListener('click', () => {
-    $$('[data-ovmode]', el).forEach(x => x.classList.toggle('on', x === b));
-    sendOverlay({ fpsOnly: b.dataset.ovmode === 'fps' }, true);
   }));
   $('#ovResetMin').addEventListener('click', () => { api.send('resetFpsMin'); toast('FPS minimo azzerato', 'Si riparte dal valore attuale', '#00e5ff', ICONS.bolt); });
   $('#ovResetPos').addEventListener('click', () => api.send('setOverlay', { options: { resetPosition: true } }));
@@ -1065,9 +1079,15 @@ function updateOverlayPreview() {
   box.style.boxShadow = depth > 0.01 ? `${Math.round(depth * 6)}px ${Math.round(depth * 6)}px ${Math.round(depth * 8)}px rgba(0,0,0,${0.5 * depth})` : 'none';
   box.style.borderRadius = Math.min(o.height / 2, 14) + 'px';
   box.classList.toggle('flat', depth < 0.5);
-  box.innerHTML = o.fpsOnly
-    ? `<b>${n(fps)}</b><small>&nbsp;FPS</small>`
-    : `<small>GPU&nbsp;</small><b style="color:${tempColor(st?.gpuTemp)}">${n(st?.gpuTemp)}°</b><small>&nbsp;&nbsp;&nbsp;CPU&nbsp;</small><b style="color:${tempColor(st?.cpuTemp)}">${n(st?.cpuTemp)}°</b>&nbsp;&nbsp;&nbsp;<b>(${n(fps)}-${n(min)})</b><small>&nbsp;FPS</small>`;
+  const parts = [];
+  const group = (name, showT, t, showL, l) => {
+    if (!showT && !showL) return;
+    parts.push(`<small>${name}&nbsp;</small>${showT ? `<b style="color:${tempColor(t)}">${n(t)}°</b>` : ''}${showT && showL ? '&nbsp;' : ''}${showL ? `<b style="color:#d7def0">${n(l)}%</b>` : ''}`);
+  };
+  group('GPU', o.showGpuTemp, st?.gpuTemp, o.showGpuLoad, st?.gpuLoad);
+  group('CPU', o.showCpuTemp, st?.cpuTemp, o.showCpuLoad, st?.cpuLoad);
+  if (o.showFps) parts.push(`<b>${o.showFpsMin ? `(${n(fps)}-${n(min)})` : n(fps)}</b><small>&nbsp;FPS</small>`);
+  box.innerHTML = parts.length ? parts.join('&nbsp;&nbsp;&nbsp;') : '<small>GameFans</small>';
   // Shrink text until it fits, like the real overlay.
   let size = fontPx;
   while (box.scrollWidth > box.clientWidth && size > 7) { size *= 0.92; box.style.fontSize = size + 'px'; }
@@ -1172,7 +1192,7 @@ const Mock = {
         { id: 'argb1', mode: 'rainbow', color: '#00E5FF', color2: '#FF2E88', brightness: 100, speed: 5, ledCount: 30, tempSource: 'cpu' },
         { id: 'argb2', mode: 'comet', color: '#FF2E88', color2: '#8B5CFF', brightness: 90, speed: 6, ledCount: 24, tempSource: 'cpu' },
         { id: 'ledc', mode: 'breathing', color: '#00E5FF', color2: '#FF2E88', brightness: 80, speed: 4, ledCount: 1, tempSource: 'cpu' }] },
-      overlay: { enabled: true, onlyInGame: true, fpsOnly: false, locked: false, x: 24, y: 24, width: 300, height: 46, depth: 60, opacity: 90 },
+      overlay: { enabled: true, onlyInGame: true, fpsOnly: false, showGpuTemp: true, showGpuLoad: false, showCpuTemp: true, showCpuLoad: false, showFps: true, showFpsMin: true, locked: false, x: 24, y: 24, width: 300, height: 46, depth: 60, opacity: 90 },
       profiles: [
         { id: 'bios', name: 'BIOS', color: '#8a94a6', builtIn: true, groups: {}, fans: {} },
         { id: 'gaming', name: 'Gaming', color: '#ff2e88', builtIn: false, fans: {}, groups: { cpu: { mode: 'curve', fixed: 50, source: 'virtual/cpu', points: PRESETS['Bilanciata'].map(([t, p]) => ({ t, p })) }, case: { mode: 'curve', fixed: 50, source: 'virtual/max', points: PRESETS['Aggressiva'].map(([t, p]) => ({ t, p })) }, gpu: { mode: 'curve', fixed: 50, source: 'virtual/gpu', points: PRESETS['Bilanciata'].map(([t, p]) => ({ t, p })) } } },
