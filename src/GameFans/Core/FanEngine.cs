@@ -260,7 +260,7 @@ public sealed class FanEngine : IDisposable
             _hw.CpuName, R(_hw.CpuTemp?.Value), R(_hw.CpuLoad?.Value), R(_hw.CpuPower?.Value),
             _hw.GpuName, R(_hw.GpuTemp?.Value), R(_hw.GpuHotspot?.Value), R(_hw.GpuLoad?.Value), R(_hw.GpuPower?.Value),
             fanStates, _hw.Opened ? _hw.TempSnapshot().ToList() : new(), active, runningGames, failsafe, _gccRunning, _identifyId,
-            _hw.Opened ? _power.Compute(_hw) : null));
+            _hw.Opened ? _power.Compute(_hw, s.PsuEfficiency) : null));
 
         static double? R(float? v) => v is float x && !float.IsNaN(x) ? Math.Round(x, 1) : null;
     }

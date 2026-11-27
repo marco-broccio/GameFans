@@ -378,6 +378,7 @@ public sealed class MainForm : Form
                                 case "rampDownPerSec": s.RampDownPerSec = Math.Clamp(prop.Value.GetDouble(), 1, 100); break;
                                 case "failsafeCpu": s.FailsafeCpu = Math.Clamp(prop.Value.GetDouble(), 70, 105); break;
                                 case "failsafeGpu": s.FailsafeGpu = Math.Clamp(prop.Value.GetDouble(), 65, 95); break;
+                                case "psuEfficiency": s.PsuEfficiency = Math.Clamp(prop.Value.GetInt32(), 50, 99); break;
                                 case "gameExitDelaySec": s.GameExitDelaySec = Math.Clamp(prop.Value.GetInt32(), 0, 300); break;
                                 case "startWithWindows":
                                     var want = prop.Value.GetBoolean();

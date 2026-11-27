@@ -13,8 +13,6 @@ public sealed record PowerSnapshot(List<PowerItem> Items, double DcTotal, double
 /// </summary>
 public sealed class PowerEstimator
 {
-    private const double PsuEfficiency = 0.90;   // typical 80 PLUS Gold at mid load
-
     private readonly (int count, string type) _ram = DetectRam();
     private double _sessionWh;
     private DateTime _last = DateTime.UtcNow;
@@ -31,8 +29,10 @@ public sealed class PowerEstimator
         catch { return (2, "RAM"); }
     }
 
-    public PowerSnapshot Compute(HardwareService hw)
+    /// <param name="psuEfficiencyPercent">User setting, 90 = typical 80 PLUS Gold at mid load.</param>
+    public PowerSnapshot Compute(HardwareService hw, int psuEfficiencyPercent = 90)
     {
+        var PsuEfficiency = Math.Clamp(psuEfficiencyPercent, 50, 99) / 100.0;
         var items = new List<PowerItem>();
         double? Val(ISensor? s) => s?.Value is float v && !float.IsNaN(v) && v >= 0 ? v : null;
 

@@ -71,6 +71,8 @@ public sealed class AppSettings
     public double FailsafeCpu { get; set; } = 95;
     public double FailsafeGpu { get; set; } = 87;
     public int GameExitDelaySec { get; set; } = 15;
+    /// <summary>Power supply efficiency in % used to estimate the power drawn from the wall.</summary>
+    public int PsuEfficiency { get; set; } = 90;
     public OverlaySettings Overlay { get; set; } = new();
     public RgbSettings Rgb { get; set; } = new();
 

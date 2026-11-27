@@ -360,9 +360,11 @@ input[type=range]::-webkit-slider-thumb {
 .power-top { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; align-items: flex-end; }
 .power-total small { color: var(--muted); text-transform: uppercase; letter-spacing: 1.2px; font-size: 12px; }
 .power-total #pwTotal { font-size: 54px; font-weight: 600; letter-spacing: -1.5px; background: linear-gradient(90deg, #fff, #9fdcff); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.power-total > div > span { font-size: 22px; color: var(--muted); margin-left: 6px; }
+.power-total > div:not(.power-sub) > span { font-size: 22px; color: var(--muted); margin-left: 6px; }
 .power-sub { color: var(--muted); margin-top: 2px; }
 .power-sub b { color: var(--text); }
+.eff-input { width: 52px; padding: 2px 6px !important; margin: 0 2px; text-align: center; font-weight: 600; border-radius: 7px !important; }
+.eff-input::-webkit-inner-spin-button { opacity: 1; }
 .power-side { display: flex; gap: 12px; }
 .power-side .stat { min-width: 170px; }
 .power-bar { display: flex; height: 14px; border-radius: 10px; overflow: hidden; margin: 20px 0 16px; background: rgba(255, 255, 255, .05); gap: 2px; }
@@ -416,8 +418,12 @@ input[type=range]::-webkit-slider-thumb {
   border: 1.2px solid transparent; font-family: "Segoe UI Semibold", "Segoe UI", sans-serif; color: #fff; padding: 0 6px;
   transition: width .15s, height .15s, opacity .15s; line-height: 1; align-content: center; flex-wrap: nowrap; align-items: center;
 }
-.ov-preview small { font-family: "Segoe UI", sans-serif; font-size: .7em; color: #96a0be; }
-.ov-preview.flat b, .ov-preview.flat small { text-shadow: 0 0 2px #000, 0 0 3px #000, 1px 1px 2px #000; }
+.ov-preview { font-family: "Bahnschrift SemiBold", "Bahnschrift", "Segoe UI Semibold", sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ov-preview .ovv { display: inline-block; text-align: right; }
+.ov-preview .ovl { font-size: .48em; margin-right: .22em; align-self: center; }
+.ov-preview .ovu { font-size: .55em; margin-right: .2em; }
+.ov-preview .ovsep { display: inline-block; width: 1.5px; height: .9em; margin: 0 .55em; background: linear-gradient(transparent, rgba(255, 255, 255, .35), transparent); }
+.ov-preview.flat .ovv, .ov-preview.flat .ovl, .ov-preview.flat .ovu { text-shadow: 0 0 2px #000, 0 0 3px #000, 1px 1px 2px #000 !important; }
 .ov-items { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 4px 0 14px; border-bottom: 1px solid var(--line); }
 .ov-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: rgba(0, 0, 0, .18); cursor: pointer; transition: border-color .2s, background .2s; }
 .ov-item:hover { border-color: var(--line-2); }

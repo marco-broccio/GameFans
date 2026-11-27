@@ -1,9 +1,9 @@
 ## Novità
 
-- **Overlay**: scegli una per una le voci da mostrare: temperatura e uso % della GPU, temperatura e uso % della CPU, FPS attuali, FPS minimo. Pulsanti rapidi "Tutto" e "Solo FPS".
-- **RGB**: se l'Illuminazione dinamica di Windows 11 comanda il controller (e quindi sovrascrive i colori), la pagina RGB lo segnala e apre direttamente le impostazioni giuste. Quando la disattivi, GameFans riprende i LED da solo.
-- RGB: negli effetti Arcobaleno e Ciclo colori una nota spiega che i colori non si scelgono.
+- **Overlay ridisegnato**: font Bahnschrift con cifre a larghezza fissa, etichette GPU/CPU/FPS colorate, bagliore sui valori, separatori e bordo sfumato ciano-rosa
+- L'overlay non si ingrandisce né si rimpicciolisce più quando cambiano i valori: ogni numero ha uno spazio fisso
+- **Consumi**: l'efficienza dell'alimentatore (90% di default) si può modificare direttamente nella card
 
 ## Correzioni
 
-- FPS minimo: conta solo mentre il gioco è in primo piano e ignora i cali sotto 5 FPS (caricamenti, alt-tab, pausa), che davano valori come "(13-1)".
+- La scritta sotto il totale dei consumi appariva in carattere troppo grande

@@ -253,7 +253,8 @@ function renderDashboard() {
         <div class="power-total">
           <small>Potenza del sistema</small>
           <div><b class="num" id="pwTotal">—</b><span>W</span></div>
-          <div class="power-sub">Dalla presa ≈ <b class="num" id="pwWall">—</b> W <span class="fan-sub">· alimentatore al <span id="pwEff">90</span>%</span></div>
+          <div class="power-sub">Dalla presa ≈ <b class="num" id="pwWall">—</b> W <span class="fan-sub">· efficienza dell'alimentatore al
+            <input type="number" id="pwEff" class="eff-input" min="50" max="99" value="${S.settings?.psuEfficiency ?? 90}" title="Efficienza del tuo alimentatore: circa 85 per Bronze, 90 per Gold, 92 per Platinum, 94 per Titanium">%</span></div>
         </div>
         <div class="power-side">
           <div class="stat"><small>Misurato dai sensori</small><b class="num" id="pwMeasured">—</b></div>
@@ -276,7 +277,17 @@ function updatePower() {
   card.classList.remove('hidden');
   animateNumber($('#pwTotal'), p.dcTotal);
   $('#pwWall').textContent = fmt(p.wallEstimate);
-  $('#pwEff').textContent = Math.round(p.psuEfficiency * 100);
+  const eff = $('#pwEff');
+  if (!eff.dataset.bound) {
+    eff.dataset.bound = '1';
+    eff.addEventListener('change', () => {
+      const v = Math.max(50, Math.min(99, Math.round(+eff.value || 90)));
+      eff.value = v;
+      S.settings.psuEfficiency = v;
+      api.send('setOptions', { options: { psuEfficiency: v } });
+    });
+  }
+  if (document.activeElement !== eff) eff.value = Math.round(p.psuEfficiency * 100);
   const measured = p.items.filter(i => i.measured).reduce((a, i) => a + i.watts, 0);
   $('#pwMeasured').textContent = `${fmt(measured)} W · ${fmt(100 * measured / Math.max(1, p.dcTotal))}%`;
   $('#pwEnergy').textContent = p.sessionWh >= 1000 ? fmt(p.sessionWh / 1000, 2) + ' kWh' : fmt(p.sessionWh) + ' Wh';
@@ -1075,19 +1086,32 @@ function updateOverlayPreview() {
   box.style.opacity = o.opacity / 100;
   box.style.fontSize = fontPx + 'px';
   box.style.background = depth > 0.01 ? `linear-gradient(180deg, rgba(26,30,48,${(60 + 170 * depth) / 255}), rgba(10,12,22,${(60 + 180 * depth) / 255}))` : 'transparent';
-  box.style.borderColor = depth > 0.01 ? `rgba(0,229,255,${(40 + 120 * depth) / 255})` : 'transparent';
+  box.style.borderColor = 'transparent';
+  box.style.backgroundImage = depth > 0.01
+    ? `linear-gradient(180deg, rgba(26,30,48,${(60 + 170 * depth) / 255}), rgba(10,12,22,${(60 + 180 * depth) / 255})), linear-gradient(90deg, rgba(0,229,255,${(60 + 170 * depth) / 255}), rgba(255,46,136,${(60 + 170 * depth) / 255}))`
+    : 'none';
+  box.style.backgroundOrigin = 'border-box';
+  box.style.backgroundClip = 'padding-box, border-box';
   box.style.boxShadow = depth > 0.01 ? `${Math.round(depth * 6)}px ${Math.round(depth * 6)}px ${Math.round(depth * 8)}px rgba(0,0,0,${0.5 * depth})` : 'none';
   box.style.borderRadius = Math.min(o.height / 2, 14) + 'px';
   box.classList.toggle('flat', depth < 0.5);
-  const parts = [];
-  const group = (name, showT, t, showL, l) => {
+  // Same layout as the real overlay: fixed-width slots so nothing moves when values change.
+  const val = (v, ch, color, glow, left) => `<b class="ovv" style="min-width:${ch}ch;color:${color};${left ? 'text-align:left;' : ''}${glow ? `text-shadow:0 0 6px ${color}80` : ''}">${v}</b>`;
+  const lbl = (t, c) => `<span class="ovl" style="color:${c};text-shadow:0 0 6px ${c}80">${t}</span>`;
+  const unit = (u, c = '#aab4cd') => `<span class="ovu" style="color:${c}">${u}</span>`;
+  const groups = [];
+  const group = (name, color, showT, t, showL, l) => {
     if (!showT && !showL) return;
-    parts.push(`<small>${name}&nbsp;</small>${showT ? `<b style="color:${tempColor(t)}">${n(t)}°</b>` : ''}${showT && showL ? '&nbsp;' : ''}${showL ? `<b style="color:#d7def0">${n(l)}%</b>` : ''}`);
+    groups.push(lbl(name, color)
+      + (showT ? val(n(t), 2, tempColor(t), true) + unit('°', tempColor(t)) : '')
+      + (showL ? val(n(l), 3, '#f5f8ff') + unit('%') : ''));
   };
-  group('GPU', o.showGpuTemp, st?.gpuTemp, o.showGpuLoad, st?.gpuLoad);
-  group('CPU', o.showCpuTemp, st?.cpuTemp, o.showCpuLoad, st?.cpuLoad);
-  if (o.showFps) parts.push(`<b>${o.showFpsMin ? `(${n(fps)}-${n(min)})` : n(fps)}</b><small>&nbsp;FPS</small>`);
-  box.innerHTML = parts.length ? parts.join('&nbsp;&nbsp;&nbsp;') : '<small>GameFans</small>';
+  group('GPU', '#ff4696', o.showGpuTemp, st?.gpuTemp, o.showGpuLoad, st?.gpuLoad);
+  group('CPU', '#00e5ff', o.showCpuTemp, st?.cpuTemp, o.showCpuLoad, st?.cpuLoad);
+  if (o.showFps) groups.push(lbl('FPS', '#78ffaa') + (o.showFpsMin
+    ? unit('(', '#96a0be') + val(n(fps), 3, '#f5f8ff') + unit('-', '#96a0be') + val(n(min), 3.6, '#ffc85a', true, true).replace('</b>', `${unit(')', '#96a0be')}</b>`)
+    : val(n(fps), 3, '#f5f8ff')));
+  box.innerHTML = groups.length ? groups.join('<i class="ovsep"></i>') : lbl('GameFans', '#00e5ff');
   // Shrink text until it fits, like the real overlay.
   let size = fontPx;
   while (box.scrollWidth > box.clientWidth && size > 7) { size *= 0.92; box.style.fontSize = size + 'px'; }
@@ -1248,7 +1272,8 @@ const Mock = {
           { key: 'other', name: 'Periferiche USB e RGB', watts: 6, measured: false, detail: 'stima fissa' },
         ];
         const dc = items.reduce((a, i) => a + i.watts, 0);
-        return { items, dcTotal: dc, wallEstimate: dc / 0.9, psuEfficiency: 0.9, sessionWh: this.t * 0.1 };
+        const eff = (this.settings.psuEfficiency ?? 90) / 100;
+        return { items, dcTotal: dc, wallEstimate: dc / eff, psuEfficiency: eff, sessionWh: this.t * 0.1 };
       })(),
     } });
     this.fpsMin = g ? Math.min(this.fpsMin ?? 999, 128 + Math.round(Math.random() * 14)) : null;
