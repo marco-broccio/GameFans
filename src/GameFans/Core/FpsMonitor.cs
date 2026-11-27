@@ -22,7 +22,12 @@ public sealed class FpsMonitor : IDisposable
 
     private sealed class Counter
     {
-        public readonly Queue<long> Frames = new();   // Stopwatch ticks of each present, last 1 s
+        /// <summary>
+        /// When each frame was presented, in ms, taken from the event itself. ETW delivers events
+        /// in batches about once a second, so the arrival time is useless for measuring frame rate.
+        /// </summary>
+        public readonly Queue<double> Frames = new();
+        public long LastArrival;
         public double Min = double.MaxValue;
         public long LastSample;
         public long MinFrom = Stopwatch.GetTimestamp() + 5 * Stopwatch.Frequency;
@@ -75,8 +80,17 @@ public sealed class FpsMonitor : IDisposable
         if (!((e.ProviderGuid == DxgiProvider && id == DxgiPresentStart) || (e.ProviderGuid == D3D9Provider && id == D3D9PresentStart)))
             return;
         var c = _counters.GetOrAdd(e.ProcessID, _ => new Counter());
-        lock (c) c.Frames.Enqueue(Stopwatch.GetTimestamp());
+        lock (c)
+        {
+            c.Frames.Enqueue(e.TimeStampRelativeMSec);
+            c.LastArrival = Stopwatch.GetTimestamp();
+            // Keep one second of history, measured on the presentation clock.
+            var latest = e.TimeStampRelativeMSec;
+            while (c.Frames.Count > 0 && latest - c.Frames.Peek() > WindowMs) c.Frames.Dequeue();
+        }
     }
+
+    private const double WindowMs = 1000;
 
     /// <summary>Picks the process to measure and returns its frame rate.</summary>
     /// <param name="preferredExe">Exe of the active game, if any.</param>
@@ -87,13 +101,14 @@ public sealed class FpsMonitor : IDisposable
         var window = Stopwatch.Frequency;   // 1 s
         var self = Environment.ProcessId;
 
-        // Drop old frames and dead processes.
+        // A process that stopped presenting (paused, minimized, closed) has no frame rate.
+        // Allow for ETW's ~1 s delivery delay before deciding that.
         foreach (var (pid, c) in _counters)
         {
             lock (c)
             {
-                while (c.Frames.Count > 0 && now - c.Frames.Peek() > window) c.Frames.Dequeue();
-                if (c.Frames.Count == 0 && now - c.LastSample > 30 * window) _counters.TryRemove(pid, out _);
+                if (now - c.LastArrival > window * 2.5) c.Frames.Clear();
+                if (c.Frames.Count == 0 && now - c.LastArrival > 30 * window) _counters.TryRemove(pid, out _);
             }
         }
 
@@ -113,11 +128,12 @@ public sealed class FpsMonitor : IDisposable
         double fps;
         lock (counter)
         {
-            fps = counter.Frames.Count;
+            // Frames between the first and last presentation of the last second.
+            fps = 0;
             if (counter.Frames.Count >= 2)
             {
-                var span = (double)(counter.Frames.Last() - counter.Frames.Peek()) / Stopwatch.Frequency;
-                if (span > 0.2) fps = (counter.Frames.Count - 1) / span;
+                var spanMs = counter.Frames.Last() - counter.Frames.Peek();
+                if (spanMs > 200) fps = (counter.Frames.Count - 1) * 1000.0 / spanMs;
             }
             if (now - counter.LastSample >= window / 2)
             {

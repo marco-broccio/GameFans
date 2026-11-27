@@ -73,8 +73,9 @@ public sealed class RgbService : IDisposable
         var now = WindowsDynamicLightingActive();
         if (now == _windowsLighting && !force) return;
         var released = _windowsLighting && !now;
+        var changed = now != _windowsLighting;
         _windowsLighting = now;
-        if (now) Log.Write("RGB: Illuminazione dinamica di Windows attiva su questo controller");
+        if (now && changed) Log.Write("RGB: Illuminazione dinamica di Windows attiva su questo controller");
         if (released && _ctl != null)
         {
             // Windows let go: take the LEDs back with the current settings.
