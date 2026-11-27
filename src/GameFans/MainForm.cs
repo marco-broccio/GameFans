@@ -107,6 +107,45 @@ public sealed class MainForm : Form
         }
     }
 
+    // ---------- stutter fixes ----------
+
+    /// <summary>Runs an action suggested by the stutter log. Returns a message for the user.</summary>
+    private async Task<object> RunStutterFix(string code, string? game)
+    {
+        if (code.StartsWith("uri:"))
+        {
+            var uri = code[4..];
+            // Only Windows settings pages, nothing else.
+            if (!uri.StartsWith("ms-settings:") && !uri.StartsWith("windowsdefender:"))
+                return new { ok = false, message = "Azione non consentita." };
+            Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true });
+            return new { ok = true, message = "Impostazioni aperte." };
+        }
+
+        if (code is "fans:gpu" or "fans:cpu")
+        {
+            var group = code[5..];
+            return await _engine.Invoke<object>(() =>
+            {
+                var s = _store.Current;
+                var binding = s.Games.FirstOrDefault(g => string.Equals(g.Name, game, StringComparison.OrdinalIgnoreCase))
+                              ?? s.Games.FirstOrDefault(g => game != null && g.Exe.StartsWith(game, StringComparison.OrdinalIgnoreCase));
+                var profile = s.Profiles.FirstOrDefault(p => p.Id == binding?.ProfileId);
+                if (profile == null || profile.BuiltIn)
+                    return new { ok = false, message = "Questo gioco usa il profilo BIOS: assegnagli un profilo con curve (es. Gaming) nella pagina Giochi." };
+                if (!profile.Groups.TryGetValue(group, out var rule) || rule.Mode == FanMode.Bios)
+                    return new { ok = false, message = $"Nel profilo {profile.Name} il gruppo {group.ToUpperInvariant()} è lasciato al BIOS: impostalo su Curva nella pagina Profili." };
+                if (rule.Mode == FanMode.Fixed) rule.Fixed = Math.Min(100, rule.Fixed + 10);
+                else foreach (var p in rule.Points) p.P = Math.Min(100, p.P + 10);
+                _store.Save();
+                SendSettings();
+                Log.Write($"Registro scatti: ventole {group} +10% nel profilo {profile.Name}");
+                return new { ok = true, message = $"Ventole {group.ToUpperInvariant()} +10% nel profilo {profile.Name}." };
+            });
+        }
+        return new { ok = false, message = "Azione sconosciuta." };
+    }
+
     // ---------- RGB ----------
 
     private static RgbSettings CloneRgb(RgbSettings s) =>
@@ -551,6 +590,10 @@ public sealed class MainForm : Form
 
                 case "stutterLog":
                     Send("reply", _stutters.Events.OrderByDescending(e => e.When).ToList(), id);
+                    break;
+
+                case "stutterFix":
+                    Send("reply", await RunStutterFix(P("code").GetString() ?? "", msg.TryGetProperty("game", out var gEl) ? gEl.GetString() : null), id);
                     break;
 
                 case "clearStutters":

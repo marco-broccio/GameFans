@@ -459,6 +459,13 @@ input[type=range]::-webkit-slider-thumb {
 .stutter-row.open .stutter-detail { display: block; animation: fade .25s; }
 .stutter-detail p { margin: 6px 0; }
 .stutter-detail p b { color: var(--text); font-weight: 600; }
+.cause-block { padding: 6px 0 10px; border-bottom: 1px dashed var(--line); }
+.cause-block:last-of-type { border-bottom: none; }
+.fixes { margin: 6px 0 2px; padding: 10px 14px; border-radius: 10px; background: rgba(61, 220, 151, .07); border: 1px solid rgba(61, 220, 151, .22); }
+.fixes-title { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 1px; color: var(--green); font-weight: 600; margin-bottom: 4px; }
+.fixes ul { margin: 0 0 8px; padding-left: 18px; color: var(--text); }
+.fixes li { margin: 4px 0; line-height: 1.45; }
+.fixes .row { gap: 8px; }
 .stutter-snap { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; margin-top: 10px; }
 .stutter-snap div { padding: 7px 10px; border-radius: 9px; background: rgba(255, 255, 255, .04); }
 .stutter-snap small { display: block; font-size: 10.5px; color: var(--dim); text-transform: uppercase; letter-spacing: .6px; }

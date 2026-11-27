@@ -1063,7 +1063,12 @@ function stutterRow(e) {
       <div class="stutter-causes">${e.causes.map((c, i) => `<span class="cause ${i === 0 ? 'primary' : ''}">${esc(c.title)}</span>`).join('')}</div>
     </div>
     <div class="stutter-detail">
-      ${e.causes.map(c => `<p><b>${esc(c.title)}.</b> ${esc(c.detail)}</p>`).join('')}
+      ${e.causes.map(c => `<div class="cause-block">
+        <p><b>${esc(c.title)}.</b> ${esc(c.detail)}</p>
+        ${c.fixes?.length ? `<div class="fixes"><span class="fixes-title">Come risolvere</span><ul>${c.fixes.map(x => `<li>${esc(x)}</li>`).join('')}</ul>
+          ${c.actions?.length ? `<div class="row">${c.actions.map(a => `<button class="btn small ${a.code.startsWith('fans:') ? 'primary' : ''}" data-fix="${esc(a.code)}" data-game="${esc(e.game)}">${esc(a.label)}</button>`).join('')}</div>` : ''}
+        </div>` : ''}
+      </div>`).join('')}
       <div class="stutter-snap">
         ${kv('FPS', f(sn.fps))}${kv('GPU', sn.gpuLoad != null ? f(sn.gpuLoad) + '%' : null)}${kv('CPU', sn.cpuLoad != null ? f(sn.cpuLoad) + '%' : null)}
         ${kv('Core CPU più carico', sn.cpuMaxCore != null ? f(sn.cpuMaxCore) + '%' : null)}
@@ -1086,7 +1091,17 @@ function openStutterLog() {
       <button class="btn small danger" id="clearStutters">${ICONS.trash}Svuota</button></div></div>
     <div class="list" id="stutterList">${list.map(stutterRow).join('') || '<div class="empty">Nessun evento.</div>'}</div>`);
   $('#modalBody').classList.add('wide');
-  const bind = () => $$('#stutterList [data-toggle]').forEach(h => h.addEventListener('click', () => h.parentElement.classList.toggle('open')));
+  const bind = () => {
+    $$('#stutterList [data-toggle]').forEach(h => h.addEventListener('click', () => h.parentElement.classList.toggle('open')));
+    $$('#stutterList [data-fix]').forEach(b => b.addEventListener('click', async ev => {
+      ev.stopPropagation();
+      b.disabled = true;
+      const r = await api.request('stutterFix', { code: b.dataset.fix, game: b.dataset.game });
+      toast(r?.ok ? 'Fatto' : 'Non applicato', r?.message ?? '', r?.ok ? '#3ddc97' : '#ffb020', ICONS.bolt);
+      // Fan boosts can be repeated; settings pages just open.
+      setTimeout(() => b.disabled = false, 1200);
+    }));
+  };
   bind();
   $('#stutterFilter').addEventListener('change', e => {
     const k = e.target.value;
@@ -1426,13 +1441,21 @@ const Mock = {
       case 'scanSteam': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [{ appId: '2399420', name: 'Le Mans Ultimate', exes: [{ exe: 'Le Mans Ultimate.exe', path: 'C:\\x', size: 9e7 }], icon: null }] }), 600); return;
       case 'runningApps': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [] }), 300); return;
       case 'browseExe': onMessage({ type: 'reply', id: m.id, data: null }); return;
+      case 'stutterFix': onMessage({ type: 'reply', id: m.id, data: { ok: true, message: m.code.startsWith('fans:') ? 'Ventole GPU +10% nel profilo Gaming.' : 'Impostazioni aperte.' } }); return;
       case 'clearStutters': this.stutters = []; onMessage({ type: 'reply', id: m.id, data: true }); return;
       case 'stutterLog': {
         const snap = { fps: 92, gpuLoad: 81, cpuLoad: 34, cpuMaxCore: 71, gpuTemp: 63, cpuTemp: 72, gpuClock: 2805, cpuClock: 5210, vramUsedMb: 9800, vramTotalMb: 16303, ramUsedGb: 15.4, ramTotalGb: 31.1, diskActivity: 96, disk: 'WDC WD10EZEX-08WN4A0', topProcess: 'MsMpEng', topProcessCpu: 14.2 };
         this.stutters ??= [
           { id: 'a', when: new Date(Date.now() - 60000).toISOString(), game: 'Le Mans Ultimate', kind: 'stutter', summary: 'Fotogramma da 48 ms (di solito 7,1 ms)', count: 1, causes: [
-            { title: 'Disco molto attivo', detail: "WDC WD10EZEX era al 96% di attività: tipico quando il gioco carica zone o texture o compila shader.", weight: 90 },
-            { title: 'Programma in background', detail: 'MsMpEng usava il 14% della CPU in quel momento.', weight: 60 }], snapshot: snap },
+            { title: 'Disco molto attivo', detail: "WDC WD10EZEX (D:) era al 96% di attività: tipico quando il gioco carica zone o texture o compila shader.", weight: 90,
+              fixes: ["Il disco occupato è un hard disk (D:) dove il gioco non è installato: lo stava usando un altro programma (antivirus, backup, download, Windows Update).", "Metti in pausa download e backup mentre giochi."],
+              actions: [{ label: 'Esclusioni di Defender', code: 'uri:windowsdefender://threatsettings' }] },
+            { title: 'Programma in background', detail: 'MsMpEng usava il 14% della CPU in quel momento.', weight: 60,
+              fixes: ['È Microsoft Defender che scansiona i file. Aggiungi la cartella del gioco (e quella di Steam) alle esclusioni.'],
+              actions: [{ label: 'Apri le esclusioni di Defender', code: 'uri:windowsdefender://threatsettings' }] },
+            { title: 'La GPU ha ridotto la frequenza', detail: 'Da circa 2805 a 2310 MHz per temperatura alta (84°).', weight: 70,
+              fixes: ['Alza le ventole della GPU nel profilo del gioco (pulsante qui sotto).', 'Imposta un limite FPS a circa 125.'],
+              actions: [{ label: 'Ventole GPU +10%', code: 'fans:gpu' }] }], snapshot: snap },
           { id: 'b', when: new Date(Date.now() - 200000).toISOString(), game: 'Le Mans Ultimate', kind: 'drop', summary: 'FPS da 140 a 90', count: 1, causes: [
             { title: 'GPU al massimo', detail: 'La GPU era al 99%: la scena è più pesante.', weight: 65 }], snapshot: { ...snap, gpuLoad: 99, diskActivity: 4, topProcess: null } },
           { id: 'c', when: new Date(Date.now() - 900000).toISOString(), game: 'Le Mans Ultimate', kind: 'stutter', summary: '3 scatti in 1,2 s, il peggiore da 33 ms', count: 3, causes: [
