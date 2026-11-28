@@ -249,6 +249,27 @@ public sealed class FpsMonitor : IDisposable
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
 
+    [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out RECT r);
+    [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int index);
+
+    /// <summary>
+    /// True when the foreground window belongs to <paramref name="pid"/> and fills its whole monitor
+    /// without a title bar: exclusive fullscreen or borderless windowed, i.e. how games run.
+    /// </summary>
+    public static bool IsFullscreenForeground(int pid)
+    {
+        var h = GetForegroundWindow();
+        if (h == IntPtr.Zero) return false;
+        GetWindowThreadProcessId(h, out var fgPid);
+        if (fgPid != pid) return false;
+        const int GWL_STYLE = -16, WS_CAPTION = 0x00C00000;
+        if ((GetWindowLong(h, GWL_STYLE) & WS_CAPTION) == WS_CAPTION) return false;
+        if (!GetWindowRect(h, out var r)) return false;
+        var b = System.Windows.Forms.Screen.FromHandle(h).Bounds;
+        return r.Left <= b.Left && r.Top <= b.Top && r.Right >= b.Right && r.Bottom >= b.Bottom;
+    }
+
     public static int ForegroundPid()
     {
         var h = GetForegroundWindow();

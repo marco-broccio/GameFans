@@ -59,6 +59,13 @@ public sealed class SettingsStore
             o.ShowFps = true;
             o.FpsOnly = false;
         }
+        if (Current.Version < 2)
+        {
+            // Up to 0.8.0 "Solo in gioco" was on by default, so new users with no linked game
+            // never saw the overlay. Now it works without a game.
+            Current.Overlay.OnlyInGame = false;
+            Current.Version = 2;
+        }
         if (!Current.Profiles.Any(p => p.Id == Current.DefaultProfileId))
             Current.DefaultProfileId = "bios";
         Save();

@@ -166,7 +166,21 @@ public sealed class MainForm : Form
     private bool OverlayWanted()
     {
         var o = _store.Current.Overlay;
-        return o.Enabled && (!o.OnlyInGame || _lastActive?.Reason == "game");
+        return o.Enabled && (!o.OnlyInGame || _lastActive?.Reason == "game" || AutoGameDetected);
+    }
+
+    // A game not linked in the Games page still counts when it draws fullscreen in the foreground,
+    // so the overlay works right after install. Kept for a few seconds to ride out brief focus changes.
+    private DateTime _autoGameSeen;
+    private bool AutoGameDetected => (DateTime.UtcNow - _autoGameSeen).TotalSeconds < 4;
+
+    private void TrackAutoGame(FpsReading? reading)
+    {
+        if (reading == null || reading.Current <= 0) return;
+        var fg = FpsMonitor.ForegroundPid();
+        // Dragging the overlay or opening GameFans shouldn't make it disappear.
+        if (fg == Environment.ProcessId) { if (AutoGameDetected) _autoGameSeen = DateTime.UtcNow; return; }
+        if (FpsMonitor.IsFullscreenForeground(reading.Pid)) _autoGameSeen = DateTime.UtcNow;
     }
 
     private void OverlayTick()
@@ -179,6 +193,7 @@ public sealed class MainForm : Form
 
         var reading = _fps.Running ? _fps.Read(_lastActive?.GameExe) : null;
         var st = _lastState;
+        TrackAutoGame(reading);
         var data = BuildOverlayData(st, reading);
         if (_store.Current.StutterLog && _fps.Running)
         {
@@ -203,7 +218,7 @@ public sealed class MainForm : Form
 
         if (_webReady && Visible && WindowState != FormWindowState.Minimized)
         {
-            Send("fps", new { fps = reading?.Current, min = reading?.Min, process = reading?.Process, running = _fps.Running, error = _fps.Error, shown = _overlay?.Visible ?? false });
+            Send("fps", new { fps = reading?.Current, min = reading?.Min, process = reading?.Process, running = _fps.Running, error = _fps.Error, shown = _overlay?.Visible ?? false, linked = _lastActive?.Reason == "game" });
             if (_overlayPageOpen) SendOverlayPreview(data);
         }
     }

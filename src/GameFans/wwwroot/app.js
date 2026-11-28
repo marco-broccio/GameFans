@@ -1165,7 +1165,7 @@ function renderOverlay() {
           <div class="ov-items">${items.map(([k, l]) => `<label class="ov-item ${k === 'showFpsMin' && !o.showFps ? 'disabled' : ''}"><input type="checkbox" data-ov="${k}" ${o[k] ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`).join('')}
         <p class="fan-sub" style="margin:4px 0 12px">Grafico del frametime: una linea piatta vuol dire fotogrammi regolari, quindi gioco fluido; i picchi in rosso sono scatti.</p>
         ${o.layout === 'panel' ? sw('showNames', 'Nomi di GPU e CPU', 'Nel pannello usa il modello come titolo di ogni gruppo') : ''}
-        ${sw('onlyInGame', 'Solo durante i giochi', 'Si nasconde quando nessun gioco collegato è in esecuzione')}
+        ${sw('onlyInGame', 'Solo durante i giochi', 'Si nasconde fuori dai giochi (collegati o a schermo intero)')}
         ${sw('locked', 'Blocca posizione', 'Non si sposta e i clic passano attraverso al gioco')}
         <div class="set-row"><div>FPS minimo<small>Si azzera da solo a ogni gioco · doppio clic sull'overlay per azzerarlo</small></div><button class="btn small" id="ovResetMin">Azzera ora</button></div>
         <div class="set-row"><div>Posizione<small>Riporta l'overlay in alto a sinistra sul monitor principale</small></div><button class="btn small" id="ovResetPos">Ripristina</button></div>
@@ -1265,8 +1265,11 @@ function updateOverlayStatus() {
   const status = $('#ovStatus');
   if (status) status.innerHTML = !o.enabled ? 'Overlay disattivato'
     : f?.error ? `<span style="color:var(--red)">Misura FPS non disponibile: ${esc(f.error)}</span>`
-    : f?.process ? `Misuro gli FPS di <b>${esc(f.process)}</b> · overlay ${f.shown ? 'visibile' : 'nascosto (nessun gioco in esecuzione)'}`
-    : `In attesa di un gioco DirectX… ${o.onlyInGame ? "l'overlay comparirà quando parte un gioco collegato" : ''}`;
+    : f?.process ? `Misuro gli FPS di <b>${esc(f.process)}</b> · overlay ${f.shown ? 'visibile'
+      : o.onlyInGame && !f.linked ? `nascosto: comparirà quando ${esc(f.process)} è a schermo intero, oppure aggiungilo nella pagina Giochi`
+      : 'nascosto'}`
+    : o.onlyInGame ? "In attesa di un gioco DirectX… l'overlay comparirà quando parte un gioco a schermo intero o collegato"
+    : `Overlay ${f?.shown ? 'visibile' : 'in avvio'} · gli FPS compariranno quando parte un gioco DirectX`;
 }
 
 /* ================= settings ================= */
@@ -1362,7 +1365,7 @@ const Mock = {
         { id: 'argb1', mode: 'rainbow', color: '#00E5FF', color2: '#FF2E88', brightness: 100, speed: 5, ledCount: 30, tempSource: 'cpu' },
         { id: 'argb2', mode: 'comet', color: '#FF2E88', color2: '#8B5CFF', brightness: 90, speed: 6, ledCount: 24, tempSource: 'cpu' },
         { id: 'ledc', mode: 'breathing', color: '#00E5FF', color2: '#FF2E88', brightness: 80, speed: 4, ledCount: 1, tempSource: 'cpu' }] },
-      overlay: { enabled: true, onlyInGame: true, fpsOnly: false, showGpuTemp: true, showGpuLoad: false, showCpuTemp: true, showCpuLoad: false, showFps: true, showFpsMin: true, locked: false, x: 24, y: 24, width: 300, height: 46, depth: 60, opacity: 90 },
+      overlay: { enabled: true, onlyInGame: false, fpsOnly: false, showGpuTemp: true, showGpuLoad: false, showCpuTemp: true, showCpuLoad: false, showFps: true, showFpsMin: true, locked: false, x: 24, y: 24, width: 300, height: 46, depth: 60, opacity: 90 },
       profiles: [
         { id: 'bios', name: 'BIOS', color: '#8a94a6', builtIn: true, groups: {}, fans: {} },
         { id: 'gaming', name: 'Gaming', color: '#ff2e88', builtIn: false, fans: {}, groups: { cpu: { mode: 'curve', fixed: 50, source: 'virtual/cpu', points: PRESETS['Bilanciata'].map(([t, p]) => ({ t, p })) }, case: { mode: 'curve', fixed: 50, source: 'virtual/max', points: PRESETS['Aggressiva'].map(([t, p]) => ({ t, p })) }, gpu: { mode: 'curve', fixed: 50, source: 'virtual/gpu', points: PRESETS['Bilanciata'].map(([t, p]) => ({ t, p })) } } },

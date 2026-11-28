@@ -54,7 +54,8 @@ public sealed class GameBinding
 
 public sealed class AppSettings
 {
-    public int Version { get; set; } = 1;
+    /// <summary>Settings schema. 2 = overlay no longer limited to linked games by default (0.8.1).</summary>
+    public int Version { get; set; } = 2;
     public List<Profile> Profiles { get; set; } = new();
     public List<GameBinding> Games { get; set; } = new();
     public Dictionary<string, string> FanLabels { get; set; } = new();
@@ -140,9 +141,9 @@ public sealed class RgbSettings
 
 public sealed class OverlaySettings
 {
-    public bool Enabled { get; set; }
-    /// <summary>Show only while a bound game is running.</summary>
-    public bool OnlyInGame { get; set; } = true;
+    public bool Enabled { get; set; } = true;
+    /// <summary>Show only while a bound game is running. Off by default: the overlay works without any game.</summary>
+    public bool OnlyInGame { get; set; }
     /// <summary>Legacy (≤0.5.0): "only current FPS". Migrated to the Show* flags on load.</summary>
     public bool FpsOnly { get; set; }
     public bool ShowGpuTemp { get; set; } = true;
