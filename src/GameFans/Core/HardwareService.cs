@@ -189,6 +189,31 @@ public sealed class HardwareService : IDisposable
     {
         UpdateSensors();
         foreach (var f in Fans) f.Update();
+        CheckCpuSensors();
+    }
+
+    /// <summary>
+    /// CPU temperature, clock and power need the PawnIO driver (load comes from Windows and works anyway).
+    /// False when none of them has given a value after a few readings: the driver is missing or not responding.
+    /// </summary>
+    public bool? CpuSensorsReadable { get; private set; }
+    private int _cpuChecks;
+
+    private void CheckCpuSensors()
+    {
+        if (CpuSensorsReadable == true) return;
+        static bool Pos(ISensor? s) => s?.Value is float v && !float.IsNaN(v) && v > 0;
+        if (Pos(CpuTemp) || Pos(CpuPower) || Pos(CpuClockAvg) || CpuCoreClocks.Any(Pos))
+        {
+            if (CpuSensorsReadable == false) Log.Write("Sensori CPU di nuovo leggibili");
+            CpuSensorsReadable = true;
+            return;
+        }
+        if (++_cpuChecks == 5)
+        {
+            CpuSensorsReadable = false;
+            Log.Write($"Sensori CPU non leggibili ({CpuName}): temperatura, frequenza e potenza a zero. {Driver.Describe()}");
+        }
     }
 
     private static bool IsDiscreteGpu(IHardware h) =>

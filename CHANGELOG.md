@@ -1,7 +1,7 @@
 ## Correzioni
 
-- **Aggiornamenti bloccati da Windows (Smart App Control)**: GameFans ora se ne accorge prima di chiudersi
-  - Resta aperto con la versione attuale invece di chiudersi senza aggiornarsi
-  - Spiega perché Windows ha bloccato l'aggiornamento, mostra lo stato di Smart App Control e i passaggi per sbloccarlo
-  - Non riprova da solo a installare la versione bloccata finché Smart App Control è attivo
-  - Se il blocco arriva durante la chiusura, GameFans si riavvia da solo
+- **Temperatura, frequenza e potenza della CPU a zero**: GameFans ora se ne accorge e spiega cosa fare
+  - Se il driver PawnIO è installato ma non risponde, nella dashboard compare un avviso con il pulsante **Reinstalla driver**
+  - I valori non leggibili compaiono come "—" invece di 0° e 0 W, nella dashboard e nell'overlay
+  - Il log riporta lo stato del driver PawnIO (installato, servizio, versione) per capire il problema
+- L'avviso "Driver PawnIO mancante" spiega che senza driver mancano anche i dati della CPU

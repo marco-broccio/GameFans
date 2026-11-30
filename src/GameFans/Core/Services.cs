@@ -192,13 +192,38 @@ public static class Driver
         return key != null;
     }
 
-    /// <summary>Installs PawnIO with winget (visible console). Returns true on success.</summary>
-    public static async Task<bool> InstallAsync()
+    /// <summary>Driver state for the log: installed, service status and driver file version.</summary>
+    public static string Describe()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\PawnIO");
+            if (key == null) return "PawnIO non installato.";
+            var image = (key.GetValue("ImagePath") as string ?? "").Replace(@"\SystemRoot", Environment.GetFolderPath(Environment.SpecialFolder.Windows), StringComparison.OrdinalIgnoreCase);
+            if (image.StartsWith(@"\??\")) image = image[4..];
+            var ver = File.Exists(image) ? FileVersionInfo.GetVersionInfo(image).FileVersion : "file mancante";
+            string status;
+            try
+            {
+                using var q = new System.Management.ManagementObjectSearcher("SELECT State FROM Win32_SystemDriver WHERE Name='PawnIO'");
+                status = q.Get().Cast<System.Management.ManagementObject>().Select(o => o["State"]?.ToString()).FirstOrDefault() ?? "non trovato";
+            }
+            catch (Exception ex) { status = "stato sconosciuto (" + ex.Message + ")"; }
+            return $"PawnIO installato, servizio {status}, versione driver {ver}.";
+        }
+        catch (Exception ex) { return "PawnIO: " + ex.Message; }
+    }
+
+    /// <summary>
+    /// Installs PawnIO with winget (visible console). <paramref name="reinstall"/> forces a fresh install
+    /// over an existing one that doesn't respond. Returns true on success.
+    /// </summary>
+    public static async Task<bool> InstallAsync(bool reinstall = false)
     {
         try
         {
             using var p = Process.Start(new ProcessStartInfo("winget",
-                "install --id namazso.PawnIO -e --accept-source-agreements --accept-package-agreements")
+                "install --id namazso.PawnIO -e --accept-source-agreements --accept-package-agreements" + (reinstall ? " --force" : ""))
             { UseShellExecute = true });
             if (p == null) return false;
             await p.WaitForExitAsync();

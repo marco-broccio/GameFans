@@ -543,7 +543,7 @@ public sealed class MainForm : Form
                     break;
 
                 case "installDriver":
-                    if (await Driver.InstallAsync()) Restart();
+                    if (await Driver.InstallAsync(msg.TryGetProperty("reinstall", out var ri) && ri.GetBoolean())) Restart();
                     else Send("app", new { version = _updater.CurrentVersion, repo = Updater.RepoUrl, admin = Elevation.IsAdmin(), driver = false });
                     break;
 

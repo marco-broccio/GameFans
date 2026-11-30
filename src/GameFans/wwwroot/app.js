@@ -149,7 +149,7 @@ function onState(st) {
 
   const fansChanged = !prev || prev.fans.map(f => f.id + f.name + f.hidden + f.group).join() !== st.fans.map(f => f.id + f.name + f.hidden + f.group).join();
   const activeChanged = !prev || prev.active.profileId !== st.active.profileId || prev.active.gameExe !== st.active.gameExe || prev.active.reason !== st.active.reason
-    || prev.conflictGcc !== st.conflictGcc || prev.error !== st.error;
+    || prev.conflictGcc !== st.conflictGcc || prev.error !== st.error || prev.cpuSensorsOk !== st.cpuSensorsOk;
   if (S.page === 'dashboard' && (fansChanged || activeChanged || !$('#page-dashboard').childElementCount)) renderDashboard();
   else if (S.page === 'fans' && fansChanged) renderFans();
   else if (S.page === 'games' && prev && prev.runningGames.join() !== st.runningGames.join()) renderGames();
@@ -213,8 +213,10 @@ function renderDashboard() {
   const ctrl = st.fans.filter(f => f.controlled).length;
 
   el.innerHTML = `
-    ${S.app && S.app.driver === false ? `<div class="alert err" style="justify-content:space-between"><div><b>Driver PawnIO mancante.</b> Serve per leggere e comandare le ventole della scheda madre.</div>
-      <button class="btn primary small" onclick="this.disabled=true;this.textContent='Installazione…';api.send('installDriver')">Installa driver</button></div>` : ''}
+    ${S.app && S.app.driver === false ? `<div class="alert err" style="justify-content:space-between"><div><b>Driver PawnIO mancante.</b> Serve per comandare le ventole della scheda madre e per leggere temperatura, frequenza e potenza della CPU.</div>
+      <button class="btn primary small" onclick="this.disabled=true;this.textContent='Installazione…';api.send('installDriver')">Installa driver</button></div>`
+    : st.cpuSensorsOk === false ? `<div class="alert err" style="justify-content:space-between"><div><b>Temperatura, frequenza e potenza della CPU non leggibili.</b> Il driver PawnIO è installato ma non risponde: reinstallalo e GameFans si riavvia da solo.<br><small>Se non basta, riavvia il PC e chiudi altri programmi di monitoraggio (HWiNFO, Ryzen Master, Armoury Crate).</small></div>
+      <button class="btn primary small" onclick="this.disabled=true;this.textContent='Installazione…';api.send('installDriver',{reinstall:true})">Reinstalla driver</button></div>` : ''}
     ${S.app?.writeError ? `<div class="alert err"><div><b>Impossibile salvare impostazioni e log</b> in ${esc(S.app.dataDir)}.<br><small>${esc(S.app.writeError)}</small><br><small>Le modifiche valgono solo finché l'app resta aperta. Mandami questo messaggio.</small></div></div>` : ''}
     ${st.error ? `<div class="alert err">${ICONS.fire}<div>${esc(st.error)}</div></div>` : ''}
     ${st.conflictGcc ? `<div class="alert warn"><b>GIGABYTE Control Center è in esecuzione.</b>&nbsp;Può sovrascrivere le ventole: chiudilo o disattiva il suo avvio automatico.</div>` : ''}
