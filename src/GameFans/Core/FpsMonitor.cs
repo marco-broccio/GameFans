@@ -10,7 +10,10 @@ namespace GameFans.Core;
 /// <summary>A frame that took much longer than the ones around it.</summary>
 public sealed record FrameSpike(int Pid, DateTime When, double FrameMs, double TypicalMs);
 
-public sealed record FpsReading(int Pid, string Process, double Current, double Min, double FrameTimeMs, double[] FrameTimes);
+/// <param name="FrameStamps">When each of those frames was presented (ms, presentation clock).</param>
+/// <param name="GraphEndMs">Where the graph should end on the same clock, so it scrolls in real time.</param>
+public sealed record FpsReading(int Pid, string Process, double Current, double Min, double FrameTimeMs, double[] FrameTimes,
+    double[] FrameStamps, double GraphEndMs);
 
 /// <summary>
 /// Counts presented frames per process through ETW (the same events PresentMon uses):
@@ -42,6 +45,13 @@ public sealed class FpsMonitor : IDisposable
         public double Min = double.MaxValue;
         public long LastSample;
         public long MinFrom = Stopwatch.GetTimestamp() + 5 * Stopwatch.Frequency;
+
+        // Clock of the last frame (event time on the presentation clock and as wall time), used to
+        // place the graph in real time, and how late ETW delivers events (worst of the last seconds).
+        public double LastRel;
+        public DateTime LastStamp;
+        public double LatencyMs;
+        public long LatencyAt;
     }
 
     private readonly ConcurrentDictionary<int, Counter> _counters = new();
@@ -100,6 +110,14 @@ public sealed class FpsMonitor : IDisposable
             while (c.Frames.Count > 0 && latest - c.Frames.Peek() > WindowMs) c.Frames.Dequeue();
             c.History.Enqueue(latest);
             while (c.History.Count > 0 && latest - c.History.Peek() > HistoryMs) c.History.Dequeue();
+            c.LastRel = latest;
+            c.LastStamp = e.TimeStamp;
+            var lat = (DateTime.Now - e.TimeStamp).TotalMilliseconds;
+            if (lat > c.LatencyMs || c.LastArrival - c.LatencyAt > 3 * Stopwatch.Frequency)
+            {
+                c.LatencyMs = Math.Clamp(lat, 0, 2000);
+                c.LatencyAt = c.LastArrival;
+            }
             DetectSpike(c, e.ProcessID, latest, e.TimeStamp);
         }
     }
@@ -173,9 +191,19 @@ public sealed class FpsMonitor : IDisposable
 
         double fps;
         double[] frameTimes;
+        double[] stamps;
+        double graphEnd = 0;
         lock (counter)
         {
             var h = counter.History.ToArray();
+            stamps = h;
+            if (h.Length > 0)
+            {
+                // "Now" on the presentation clock, moved back by the delivery delay so the newest
+                // part of the graph already has its frames. The graph then scrolls smoothly.
+                var nowRel = counter.LastRel + (DateTime.Now - counter.LastStamp).TotalMilliseconds;
+                graphEnd = nowRel - Math.Clamp(counter.LatencyMs + 40, 40, 1500);
+            }
             frameTimes = new double[Math.Max(0, h.Length - 1)];
             for (var i = 1; i < h.Length; i++) frameTimes[i - 1] = h[i] - h[i - 1];
             // Frames between the first and last presentation of the last second.
@@ -195,7 +223,30 @@ public sealed class FpsMonitor : IDisposable
             }
         }
         return new FpsReading(target, ProcessName(target), Math.Round(fps), counter.Min == double.MaxValue ? Math.Round(fps) : Math.Round(counter.Min),
-            fps > 0 ? Math.Round(1000 / fps, 1) : 0, frameTimes);
+            fps > 0 ? Math.Round(1000 / fps, 1) : 0, frameTimes, stamps, graphEnd);
+    }
+
+    // ---------- faster delivery ----------
+
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+    private static extern int ControlTraceW(ulong handle, string name, IntPtr properties, uint code);
+    private const uint EVENT_TRACE_CONTROL_FLUSH = 3;
+    private IntPtr _props;
+
+    /// <summary>
+    /// Asks Windows to hand over the buffered events now instead of about once a second,
+    /// so a fast frame-time graph has fresh frames. Cheap; failures are ignored.
+    /// </summary>
+    public void Flush()
+    {
+        if (_session == null) return;
+        const int structSize = 120, nameBytes = 1024;
+        if (_props == IntPtr.Zero) _props = Marshal.AllocHGlobal(structSize + 2 * nameBytes);
+        Marshal.Copy(new byte[structSize + 2 * nameBytes], 0, _props, structSize + 2 * nameBytes);
+        Marshal.WriteInt32(_props, 0, structSize + 2 * nameBytes);   // Wnode.BufferSize
+        Marshal.WriteInt32(_props, 112, structSize + nameBytes);       // LogFileNameOffset
+        Marshal.WriteInt32(_props, 116, structSize);                   // LoggerNameOffset
+        try { ControlTraceW(0, SessionName, _props, EVENT_TRACE_CONTROL_FLUSH); } catch { }
     }
 
     public void ResetMin()
@@ -278,5 +329,9 @@ public sealed class FpsMonitor : IDisposable
         return (int)pid;
     }
 
-    public void Dispose() => Stop();
+    public void Dispose()
+    {
+        Stop();
+        if (_props != IntPtr.Zero) { Marshal.FreeHGlobal(_props); _props = IntPtr.Zero; }
+    }
 }

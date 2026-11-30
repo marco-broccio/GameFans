@@ -1171,6 +1171,8 @@ function renderOverlay() {
           <div class="ov-group-title" style="color:${color}">${title}</div>
           <div class="ov-items">${items.map(([k, l]) => `<label class="ov-item ${k === 'showFpsMin' && !o.showFps ? 'disabled' : ''}"><input type="checkbox" data-ov="${k}" ${o[k] ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`).join('')}
         <p class="fan-sub" style="margin:4px 0 12px">Grafico del frametime: una linea piatta vuol dire fotogrammi regolari, quindi gioco fluido; i picchi in rosso sono scatti.</p>
+        <div class="set-row"><div>Aggiornamento del frametime<small>Quante volte al secondo si ridisegnano grafico e valore · più alto = più fluido, un po' più di CPU</small></div>
+          <div class="seg">${[2, 10, 30, 60].map(hz => `<button data-ovhz="${hz}" class="${(o.graphHz ?? 2) === hz ? 'on' : ''}">${hz} Hz</button>`).join('')}</div></div>
         ${o.layout === 'panel' ? sw('showNames', 'Nomi di GPU e CPU', 'Nel pannello usa il modello come titolo di ogni gruppo') : ''}
         ${sw('onlyInGame', 'Solo durante i giochi', 'Si nasconde fuori dai giochi (collegati o a schermo intero)')}
         ${sw('locked', 'Blocca posizione', 'Non si sposta e i clic passano attraverso al gioco')}
@@ -1202,6 +1204,10 @@ function renderOverlay() {
     // Height means "whole overlay" in row mode and "one row" in panel mode: pick a sensible value.
     sendOverlay({ layout: b.dataset.ovlayout, height: panel ? 26 : 46, width: panel ? Math.min(o.width, 320) : Math.max(o.width, 300) }, true);
     renderOverlay();
+  }));
+  $$('[data-ovhz]', el).forEach(b => b.addEventListener('click', () => {
+    sendOverlay({ graphHz: +b.dataset.ovhz }, true);
+    $$('[data-ovhz]', el).forEach(x => x.classList.toggle('on', x === b));
   }));
   $$('[data-ovr]', el).forEach(r => r.addEventListener('input', () => {
     $(`[data-ovv="${r.dataset.ovr}"]`, el).textContent = r.value + r.dataset.unit;

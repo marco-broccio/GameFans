@@ -7,7 +7,7 @@ using GameFans.Core;
 namespace GameFans;
 
 /// <summary>Everything the overlay can show. Missing values are drawn as "—".</summary>
-public sealed class OverlayData
+public sealed record OverlayData
 {
     public double? GpuTemp { get; init; }
     public double? GpuLoad { get; init; }
@@ -27,6 +27,9 @@ public sealed class OverlayData
     public double? FpsMin { get; init; }
     public double? FrameTimeMs { get; init; }
     public double[] FrameTimes { get; init; } = Array.Empty<double>();
+    /// <summary>Presentation time of each frame (ms) and where the graph ends: the graph scrolls in real time.</summary>
+    public double[] FrameStamps { get; init; } = Array.Empty<double>();
+    public double GraphEndMs { get; init; }
     public string GpuName { get; init; } = "GPU";
     public string CpuName { get; init; } = "CPU";
 }
@@ -460,7 +463,12 @@ public static class OverlayPainter
         // slowest frame, so a single stutter is never averaged away.
         var columns = Math.Max(10, (int)(plot.Width / 1.5f));
         double[] samples;
-        if (ft.Length <= columns) samples = ft;
+        if (d.FrameStamps.Length >= 3 && d.GraphEndMs > 0)
+        {
+            // Columns are slices of time, so the graph scrolls smoothly at any refresh rate.
+            samples = TimeColumns(d.FrameStamps, d.GraphEndMs, columns, GraphSpanMs);
+        }
+        else if (ft.Length <= columns) samples = ft;
         else
         {
             samples = new double[columns];
@@ -474,6 +482,12 @@ public static class OverlayPainter
             }
         }
         var n = samples.Length;
+        if (samples.All(v => v <= 0))
+        {
+            using var idle = new Pen(Color.FromArgb(70, 255, 255, 255), 1.2f);
+            g.DrawLine(idle, plot.X, mid, plot.Right, mid);
+            return;
+        }
         var sorted = ft.OrderBy(v => v).ToArray();
         var median = sorted[sorted.Length / 2];
         var top = Math.Max(median * 2.2, samples.Max() * 1.05);
@@ -487,17 +501,62 @@ public static class OverlayPainter
         using var spike = new Pen(Color.FromArgb(255, 255, 77, 94), 1.8f) { LineJoin = LineJoin.Round };
         using var shadowPen = new Pen(Color.FromArgb(150, 0, 0, 0), 3f) { LineJoin = LineJoin.Round };
         var pts = samples.Select((v, i) => new PointF(plot.X + i * step, Y(v))).ToArray();
-        if (outline) g.DrawLines(shadowPen, pts);
-        g.DrawLines(normal, pts);
+        // Columns without frames (0: before the history starts, after the game stops) are gaps.
+        var run = new List<PointF>();
+        void FlushRun()
+        {
+            if (run.Count >= 2)
+            {
+                var arr = run.ToArray();
+                if (outline) g.DrawLines(shadowPen, arr);
+                g.DrawLines(normal, arr);
+            }
+            run.Clear();
+        }
+        for (var i = 0; i < n; i++)
+        {
+            if (samples[i] > 0) run.Add(pts[i]);
+            else FlushRun();
+        }
+        FlushRun();
         // A spike: a frame clearly slower than the typical one.
         for (var i = 1; i < pts.Length; i++)
         {
             if (samples[i] > median * 1.6 && samples[i] - median > 3)
             {
-                g.DrawLine(spike, pts[i - 1], pts[i]);
-                if (i + 1 < pts.Length) g.DrawLine(spike, pts[i], pts[i + 1]);
+                if (samples[i - 1] > 0) g.DrawLine(spike, pts[i - 1], pts[i]);
+                if (i + 1 < pts.Length && samples[i + 1] > 0) g.DrawLine(spike, pts[i], pts[i + 1]);
             }
         }
+    }
+
+    /// <summary>Seconds of frame history in the graph.</summary>
+    private const double GraphSpanMs = 3500;
+
+    /// <summary>
+    /// Splits [end - span, end] into columns. Each column holds the slowest frame that ended in it,
+    /// or, if none did, the frame still in progress across it (a long stutter spans several columns).
+    /// 0 = no data.
+    /// </summary>
+    private static double[] TimeColumns(double[] t, double end, int columns, double span)
+    {
+        var res = new double[columns];
+        var start = end - span;
+        var width = span / columns;
+        var j = 1;
+        for (var col = 0; col < columns; col++)
+        {
+            var a = start + col * width;
+            var b = a + width;
+            if (b <= t[0]) continue;
+            while (j < t.Length && t[j] <= a) j++;
+            var worst = 0.0;
+            var k = j;
+            while (k < t.Length && t[k] <= b) { worst = Math.Max(worst, t[k] - t[k - 1]); k++; }
+            if (worst == 0 && k < t.Length) worst = t[k] - t[k - 1];
+            res[col] = worst;
+        }
+        return res;
     }
 
     private static GraphicsPath RoundRect(RectangleF r, float radius)

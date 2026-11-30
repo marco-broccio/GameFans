@@ -166,6 +166,8 @@ public sealed class OverlaySettings
     public bool ShowFrameTime { get; set; }
     /// <summary>Frame-time graph: a flat line means smooth frame pacing, spikes are stutters.</summary>
     public bool ShowGraph { get; set; }
+    /// <summary>How many times a second the frame-time graph and value are redrawn (2–60). Higher = smoother, a little more CPU.</summary>
+    public int GraphHz { get; set; } = 2;
     /// <summary>Panel layout: show the GPU / CPU model as section titles.</summary>
     public bool ShowNames { get; set; } = true;
     /// <summary>"row" = one horizontal line, "panel" = vertical list. In panel mode Height is the height of one row.</summary>

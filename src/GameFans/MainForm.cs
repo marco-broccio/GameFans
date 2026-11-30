@@ -98,6 +98,7 @@ public sealed class MainForm : Form
 
         _stutters.Detected += e => Send("stutter", e);
         _overlayTimer.Tick += (_, _) => OverlayTick();
+        _graphTimer.Tick += (_, _) => GraphTick();
         _overlayTimer.Start();
 
         if (justUpdated && _store.Current.Notifications)
@@ -197,6 +198,7 @@ public sealed class MainForm : Form
         if (wantFps && !_fps.Running) _fps.Start();
         if (!wantFps && _fps.Running) _fps.Stop();
 
+        if (_fps.Running) _fps.Flush();
         var reading = _fps.Running ? _fps.Read(_lastActive?.GameExe) : null;
         var st = _lastState;
         TrackAutoGame(reading);
@@ -219,14 +221,47 @@ public sealed class MainForm : Form
             }
             else if (!_overlay.Visible) _overlay.Show();
             _overlay.ShowData(data);
+            _lastOverlayData = data;
         }
         else if (_overlay is { Visible: true }) _overlay.Hide();
+        UpdateGraphTimer();
 
         if (_webReady && Visible && WindowState != FormWindowState.Minimized)
         {
             Send("fps", new { fps = reading?.Current, min = reading?.Min, process = reading?.Process, running = _fps.Running, error = _fps.Error, shown = _overlay?.Visible ?? false, linked = _lastActive?.Reason == "game" });
             if (_overlayPageOpen) SendOverlayPreview(data);
         }
+    }
+
+    // The frame-time graph can be redrawn faster than everything else (GraphHz):
+    // between two full updates only the frame data changes.
+    private readonly System.Windows.Forms.Timer _graphTimer = new() { Interval = 100 };
+    private OverlayData? _lastOverlayData;
+
+    private void UpdateGraphTimer()
+    {
+        var o = _store.Current.Overlay;
+        var hz = Math.Clamp(o.GraphHz, 2, 60);
+        var want = hz > 2 && (o.ShowGraph || o.ShowFrameTime) && _overlay is { Visible: true } && _fps.Running;
+        if (want)
+        {
+            var interval = Math.Max(1, 1000 / hz);
+            if (_graphTimer.Interval != interval) _graphTimer.Interval = interval;
+            if (!_graphTimer.Enabled) _graphTimer.Start();
+        }
+        else if (_graphTimer.Enabled) _graphTimer.Stop();
+    }
+
+    private void GraphTick()
+    {
+        if (_overlay is not { Visible: true } || _lastOverlayData == null || !_fps.Running) return;
+        _fps.Flush();
+        var r = _fps.Read(_lastActive?.GameExe);
+        if (r == null) return;
+        _overlay.ShowData(_lastOverlayData with
+        {
+            FrameTimes = r.FrameTimes, FrameStamps = r.FrameStamps, GraphEndMs = r.GraphEndMs, FrameTimeMs = r.FrameTimeMs,
+        });
     }
 
     private bool _overlayPageOpen;
@@ -253,6 +288,7 @@ public sealed class MainForm : Form
             RamUsedGb = x?.RamUsedGb, GameRamMb = reading != null ? _gameRamMb : null,
             Fps = reading?.Current, FpsMin = reading?.Min, FrameTimeMs = reading?.FrameTimeMs,
             FrameTimes = reading?.FrameTimes ?? Array.Empty<double>(),
+            FrameStamps = reading?.FrameStamps ?? Array.Empty<double>(), GraphEndMs = reading?.GraphEndMs ?? 0,
             GpuName = st?.GpuName ?? "GPU", CpuName = st?.CpuName ?? "CPU",
         };
     }
@@ -568,6 +604,7 @@ public sealed class MainForm : Form
                                 case "height": o.Height = Math.Clamp(prop.Value.GetInt32(), 16, 300); break;
                                 case "depth": o.Depth = Math.Clamp(prop.Value.GetInt32(), 0, 100); break;
                                 case "opacity": o.Opacity = Math.Clamp(prop.Value.GetInt32(), 20, 100); break;
+                                case "graphHz": o.GraphHz = Math.Clamp(prop.Value.GetInt32(), 2, 60); break;
                                 case "resetPosition":
                                     var wa = Screen.PrimaryScreen!.WorkingArea;
                                     o.X = wa.Left + 24; o.Y = wa.Top + 24;
@@ -757,6 +794,7 @@ public sealed class MainForm : Form
         _shutdown = true;
         _tray.Visible = false;
         _overlayTimer.Stop();
+        _graphTimer.Stop();
         try { UnregisterHotKey(Handle, HotkeyOverlay); } catch { }
         _overlay?.Close();
         _fps.Dispose();   // stops the ETW session
@@ -784,6 +822,7 @@ public sealed class MainForm : Form
             _updateTimer.Dispose();
             _autoApplyTimer.Dispose();
             _overlayTimer.Dispose();
+            _graphTimer.Dispose();
             _overlay?.Dispose();
         }
         base.Dispose(disposing);

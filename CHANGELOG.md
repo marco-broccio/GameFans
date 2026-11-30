@@ -1,7 +1,6 @@
-## Correzioni
+## Novità
 
-- **Temperatura, frequenza e potenza della CPU a zero**: GameFans ora se ne accorge e spiega cosa fare
-  - Se il driver PawnIO è installato ma non risponde, nella dashboard compare un avviso con il pulsante **Reinstalla driver**
-  - I valori non leggibili compaiono come "—" invece di 0° e 0 W, nella dashboard e nell'overlay
-  - Il log riporta lo stato del driver PawnIO (installato, servizio, versione) per capire il problema
-- L'avviso "Driver PawnIO mancante" spiega che senza driver mancano anche i dati della CPU
+- **Aggiornamento del frametime regolabile**: nella pagina Overlay scegli 2, 10, 30 o 60 Hz
+  - Più alto = grafico e valore del frametime più fluidi, con un po' più di CPU; le altre voci restano a 2 aggiornamenti al secondo
+  - Il grafico ora scorre a tempo: uno scatto lungo appare largo quanto è durato davvero
+  - GameFans chiede a Windows di consegnare prima i dati dei fotogrammi, così il grafico è più vicino al presente
