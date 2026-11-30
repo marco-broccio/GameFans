@@ -1,6 +1,7 @@
 ## Correzioni
 
-- **L'overlay ora si vede subito**: è attivo di default e non serve più collegare un gioco nella pagina Giochi
-  - "Solo durante i giochi" ora è spento di default; chi aggiorna lo trova spento una volta, poi può riattivarlo
-  - Con "Solo durante i giochi" attivo, l'overlay compare anche con i giochi a schermo intero non collegati
-- Il messaggio di stato dell'overlay spiega perché è nascosto e come farlo comparire
+- **Aggiornamenti bloccati da Windows (Smart App Control)**: GameFans ora se ne accorge prima di chiudersi
+  - Resta aperto con la versione attuale invece di chiudersi senza aggiornarsi
+  - Spiega perché Windows ha bloccato l'aggiornamento, mostra lo stato di Smart App Control e i passaggi per sbloccarlo
+  - Non riprova da solo a installare la versione bloccata finché Smart App Control è attivo
+  - Se il blocco arriva durante la chiusura, GameFans si riavvia da solo

@@ -71,6 +71,12 @@ public sealed class MainForm : Form
             Send("update", s);
             if (s.State == "ready") TryAutoApply();
         });
+        _updater.BlockedVersion = _store.Current.UpdateBlockedVersion;
+        _updater.Blocked += v =>
+        {
+            if (_shutdown) { _store.Current.UpdateBlockedVersion = v; _store.Save(); }
+            else Mutate(s => s.UpdateBlockedVersion = v);
+        };
 
         SetupTray();
         _engine.Start();
@@ -289,12 +295,14 @@ public sealed class MainForm : Form
     /// </summary>
     private void TryAutoApply()
     {
-        if (_exiting || !_updater.HasPending || !_store.Current.AutoUpdate) return;
+        if (_exiting || !_updater.HasPending || !_store.Current.AutoUpdate || !_updater.AutoApplyAllowed) return;
         var a = _lastActive;
         if (a == null || a.Reason is "game" or "failsafe") return;
         var userInWindow = Visible && WindowState != FormWindowState.Minimized && ActiveForm == this;
         if (userInWindow) return;
 
+        // If Windows blocks the updater, stay running: the user gets told in the window.
+        if (!_updater.CanApply()) return;
         Log.Write($"Aggiornamento automatico a {_updater.PendingVersion}");
         _exiting = true;
         var toTray = !Visible || WindowState == FormWindowState.Minimized;
@@ -531,7 +539,7 @@ public sealed class MainForm : Form
                     break;
 
                 case "applyUpdate":
-                    ExitApp(applyUpdateNow: true);
+                    if (_updater.CanApply()) ExitApp(applyUpdateNow: true);
                     break;
 
                 case "installDriver":
@@ -631,6 +639,15 @@ public sealed class MainForm : Form
 
                 case "openUrl":
                     OpenUrl(P("url").GetString());
+                    break;
+
+                case "sacState":
+                    Send("reply", new { state = SmartAppControl.StateName(SmartAppControl.State()) }, id);
+                    break;
+
+                case "openSac":
+                    // Only opens the Windows Security page: the user turns it off there, GameFans never changes it.
+                    Process.Start(new ProcessStartInfo("windowsdefender://smartapp") { UseShellExecute = true });
                     break;
             }
         }
@@ -748,7 +765,12 @@ public sealed class MainForm : Form
         _engine.Dispose(); // releases every fan back to BIOS control
         if (_updater.HasPending)
         {
-            if (applyUpdateNow) _updater.ApplyAndRestart(restartInTray);
+            if (applyUpdateNow && !_updater.ApplyAndRestart(restartInTray))
+            {
+                // The update didn't start: come back instead of leaving the PC without GameFans.
+                try { Process.Start(new ProcessStartInfo(Environment.ProcessPath!, restartInTray ? "--restart --tray" : "--restart") { UseShellExecute = true }); }
+                catch (Exception ex) { Log.Write("Riavvio dopo aggiornamento fallito: " + ex.Message); }
+            }
             else if (_store.Current.AutoUpdate) _updater.ApplyOnExit();
         }
     }

@@ -66,6 +66,8 @@ public sealed class AppSettings
     public bool StartWithWindows { get; set; }
     public bool MinimizeToTray { get; set; } = true;
     public bool AutoUpdate { get; set; } = true;
+    /// <summary>Update version Windows (Smart App Control) refused to install: not retried automatically while SAC is on.</summary>
+    public string? UpdateBlockedVersion { get; set; }
     public bool Notifications { get; set; } = true;
     public double RampUpPerSec { get; set; } = 10;
     public double RampDownPerSec { get; set; } = 3;

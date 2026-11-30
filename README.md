@@ -31,6 +31,14 @@ Requisiti: Windows 10/11 x64 e permessi di amministratore (richiesti per il cont
 
 > ⚠️ Alcuni anti-cheat a livello kernel possono segnalare i driver di accesso all'hardware. PawnIO è firmato e pensato per ridurre questi problemi, ma verifica sempre con i giochi che usi.
 
+### Windows blocca l'installazione o un aggiornamento (Smart App Control)
+
+Su Windows 11, **Smart App Control** fa girare solo le app firmate con un certificato a pagamento o che Microsoft già conosce. GameFans è gratuito e non è firmato, quindi a volte Windows può bloccare il Setup o un aggiornamento ("Smart App Control ha bloccato un'app potenzialmente non sicura").
+
+- Se succede durante un aggiornamento, GameFans resta aperto con la versione attuale, te lo spiega in una finestra e non riprova da solo finché Smart App Control è attivo.
+- Per sbloccarlo: **Start › Sicurezza di Windows › Controllo app e browser › Impostazioni di Smart App Control › Disattivato**, poi riavvia il Setup oppure premi **Installa ora** in GameFans.
+- Da sapere: su alcune versioni di Windows, una volta disattivato, Smart App Control non si può più riattivare senza reinstallare Windows. Microsoft Defender e SmartScreen restano attivi. GameFans non modifica mai questa impostazione.
+
 ## Pubblicare una nuova versione
 
 Gli aggiornamenti arrivano automaticamente a chi ha installato l'app:

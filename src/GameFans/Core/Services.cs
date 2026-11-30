@@ -55,18 +55,107 @@ public sealed class Updater
 
     public string? PendingVersion => _pending?.TargetFullRelease.Version.ToString();
 
-    public void ApplyAndRestart(bool startInTray)
+    /// <summary>
+    /// Checks, before the app shuts down, that Windows lets Update.exe run. Smart App Control
+    /// can block it; without this check the app would close and never come back.
+    /// </summary>
+    public bool CanApply()
     {
-        if (_pending == null) return;
+        var exe = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(Environment.ProcessPath)!) ?? "", "Update.exe");
+        if (!File.Exists(exe)) return true;   // unusual layout: let Velopack try
+        try
+        {
+            using var p = Process.Start(new ProcessStartInfo(exe, "--help")
+            { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true });
+            p?.WaitForExit(5000);
+            return true;
+        }
+        catch (Exception ex) when (SmartAppControl.IsBlock(ex))
+        {
+            MarkBlocked(ex);
+            return false;
+        }
+        catch (Exception ex)
+        {
+            Log.Write("Verifica Update.exe: " + ex.Message);
+            return true;
+        }
+    }
+
+    /// <summary>Returns false when Windows blocked the update; the app must then restart itself.</summary>
+    public bool ApplyAndRestart(bool startInTray)
+    {
+        if (_pending == null) return true;
         Log.Write($"Installazione aggiornamento {PendingVersion} con riavvio");
         var args = startInTray ? new[] { "--updated", "--tray" } : new[] { "--updated" };
-        _mgr.ApplyUpdatesAndRestart(_pending.TargetFullRelease, args);
+        try
+        {
+            _mgr.ApplyUpdatesAndRestart(_pending.TargetFullRelease, args);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            if (SmartAppControl.IsBlock(ex)) MarkBlocked(ex);
+            else Log.Write("Installazione aggiornamento fallita: " + ex.Message);
+            return false;
+        }
     }
+
+    /// <summary>Version Windows refused to install (Smart App Control), so it isn't retried by itself.</summary>
+    public string? BlockedVersion { get; set; }
+    public event Action<string>? Blocked;
+
+    private void MarkBlocked(Exception ex)
+    {
+        var ver = PendingVersion ?? "";
+        Log.Write($"Aggiornamento {ver} bloccato da Windows (Smart App Control {SmartAppControl.StateName(SmartAppControl.State())}): {ex.Message}");
+        BlockedVersion = ver;
+        Set(Status with { State = "blocked", Error = ex.Message });
+        Blocked?.Invoke(ver);
+    }
+
+    /// <summary>Automatic installs are skipped for a blocked version while Smart App Control is still on.</summary>
+    public bool AutoApplyAllowed => BlockedVersion == null || BlockedVersion != PendingVersion || !SmartAppControl.Enforcing;
 
     /// <summary>Install the pending update silently once the app exits.</summary>
     public void ApplyOnExit()
     {
         if (_pending != null) _mgr.WaitExitThenApplyUpdates(_pending.TargetFullRelease, silent: true, restart: false);
+    }
+}
+
+/// <summary>Windows 11 Smart App Control: blocks programs that aren't signed or known to Microsoft. Read-only.</summary>
+public static class SmartAppControl
+{
+    /// <summary>0 = off, 1 = on, 2 = evaluation, null = not present (Windows 10, older builds).</summary>
+    public static int? State()
+    {
+        try
+        {
+            using var k = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\CI\Policy");
+            return k?.GetValue("VerifiedAndReputablePolicyState") is int v ? v : null;
+        }
+        catch { return null; }
+    }
+
+    public static string StateName(int? s) => s switch { 0 => "off", 1 => "on", 2 => "eval", _ => "none" };
+
+    /// <summary>On or in evaluation (evaluation can block too).</summary>
+    public static bool Enforcing => State() is 1 or 2;
+
+    /// <summary>
+    /// 4551 = blocked by an Application Control policy, 1260 = blocked by group policy,
+    /// 225 = flagged as a virus. Looks through inner exceptions and HRESULTs.
+    /// </summary>
+    public static bool IsBlock(Exception ex)
+    {
+        for (var e = ex; e != null; e = e.InnerException)
+        {
+            var code = e is System.ComponentModel.Win32Exception w ? w.NativeErrorCode
+                : (e.HResult & 0xFFFF0000) == 0x80070000 ? e.HResult & 0xFFFF : 0;
+            if (code is 4551 or 1260 or 225) return true;
+        }
+        return false;
     }
 }
 

@@ -52,7 +52,12 @@ function onMessage(m) {
   switch (m.type) {
     case 'state': onState(m.data); break;
     case 'settings': onSettings(m.data); break;
-    case 'update': S.update = m.data; renderUpdate(); break;
+    case 'update': {
+      const was = S.update?.state;
+      S.update = m.data; renderUpdate();
+      if (m.data.state === 'blocked' && was !== 'blocked') showSacBlocked();
+      break;
+    }
     case 'app': S.app = m.data; $('#version').textContent = 'v' + m.data.version; if (S.page === 'dashboard') renderDashboard(); break;
     case 'toast': onActiveToast(m.data); break;
     case 'rgb': {
@@ -1326,15 +1331,57 @@ function renderUpdate() {
     downloading: `Download della versione ${esc(u.available)}…`,
     ready: s?.autoUpdate ? `Versione ${esc(u.available)} pronta: si installa da sola appena non stai giocando e la finestra non è in primo piano.` : `Versione ${esc(u.available)} scaricata.`,
     error: 'Errore: ' + esc(u.error),
+    blocked: `Windows ha bloccato l'installazione della versione ${esc(u.available)} (Smart App Control).`,
   }[u.state];
+  // A version Windows refused earlier: say so instead of promising an automatic install.
+  const wasBlocked = u.state === 'ready' && s?.updateBlockedVersion && s.updateBlockedVersion === u.available;
+  const canApply = u.state === 'ready' || u.state === 'blocked';
   card.innerHTML = `<h3>Aggiornamenti</h3>
-    <div class="set-row"><div>Versione installata <b class="num">${esc(u.current)}</b><small>${txt}</small></div>
-      ${u.state === 'ready' ? '<button class="btn primary" id="updApply">Riavvia e aggiorna</button>' : `<button class="btn" id="updCheck" ${u.state === 'dev' || u.state === 'checking' || u.state === 'downloading' ? 'disabled' : ''}>Controlla ora</button>`}</div>
+    <div class="set-row"><div>Versione installata <b class="num">${esc(u.current)}</b><small>${wasBlocked ? txt + ' L\'ultima volta Windows ne ha bloccato l\'installazione.' : txt}</small></div>
+      ${canApply ? `<button class="btn primary" id="updApply">${u.state === 'blocked' ? 'Riprova' : 'Riavvia e aggiorna'}</button>` : `<button class="btn" id="updCheck" ${u.state === 'dev' || u.state === 'checking' || u.state === 'downloading' ? 'disabled' : ''}>Controlla ora</button>`}</div>
     ${u.state === 'downloading' ? `<div class="progress"><i style="width:${u.progress}%"></i></div>` : ''}
-    <div class="set-row"><div>Aggiornamenti automatici<small>Scarica e installa da solo con un riavvio di pochi secondi, mai durante un gioco</small></div><label class="switch"><input type="checkbox" id="autoUpd" ${s?.autoUpdate ? 'checked' : ''}><span></span></label></div>`;
+    <div class="set-row"><div>Aggiornamenti automatici<small>Scarica e installa da solo con un riavvio di pochi secondi, mai durante un gioco</small></div><label class="switch"><input type="checkbox" id="autoUpd" ${s?.autoUpdate ? 'checked' : ''}><span></span></label></div>
+    ${u.state === 'blocked' || wasBlocked ? '<div class="set-row"><div>Smart App Control<small>Perché Windows blocca gli aggiornamenti e come risolvere</small></div><button class="btn small" id="updSac">Dettagli</button></div>' : ''}`;
   $('#updApply')?.addEventListener('click', () => api.send('applyUpdate'));
+  $('#updSac')?.addEventListener('click', showSacBlocked);
   $('#updCheck')?.addEventListener('click', () => api.send('checkUpdate'));
   $('#autoUpd')?.addEventListener('change', e => api.send('setOptions', { options: { autoUpdate: e.target.checked } }));
+}
+
+/* ================= Smart App Control ================= */
+const SAC_STATE = {
+  on: ['Attivo', 'var(--red)'], eval: ['In valutazione', 'var(--amber, #ffc85a)'],
+  off: ['Disattivato', 'var(--green, #3ddc97)'], none: ['Non presente su questo PC', 'var(--muted, #96a0be)'],
+};
+
+async function showSacBlocked() {
+  const ver = S.update?.available ?? '';
+  modal(`<h3>Windows ha bloccato l'aggiornamento</h3>
+    <p class="subtitle" style="margin:0 0 12px">GameFans ${esc(ver)} è pronto, ma <b>Smart App Control</b> di Windows 11 non ha lasciato partire il programma che lo installa.
+      Smart App Control fa girare solo le app firmate con un certificato a pagamento o che Microsoft già conosce: GameFans è gratuito e open source e non è firmato.
+      Finché resta attivo, GameFans non riprova da solo a installare questa versione.</p>
+    <div class="set-row"><div>Stato di Smart App Control<small id="sacState">lettura…</small></div><button class="btn small" id="sacRefresh">Aggiorna</button></div>
+    <h3 style="margin-top:14px">Per sbloccare gli aggiornamenti</h3>
+    <ol style="margin:6px 0 0 18px;line-height:1.6">
+      <li>Premi <b>Apri Sicurezza di Windows</b> qui sotto (oppure: Start › Sicurezza di Windows › Controllo app e browser › Impostazioni di Smart App Control).</li>
+      <li>Scegli <b>Disattivato</b> e conferma.</li>
+      <li>Torna qui e premi <b>Installa ora</b>.</li>
+    </ol>
+    <p class="subtitle" style="margin:10px 0 0">Da sapere: su alcune versioni di Windows, una volta disattivato, Smart App Control non si può più riattivare senza reinstallare Windows.
+      Microsoft Defender antivirus e SmartScreen restano attivi. GameFans non cambia mai questa impostazione: lo fai tu dalla pagina di Windows.</p>
+    <div class="row" style="gap:8px;margin-top:14px">
+      <button class="btn" id="sacOpen">Apri Sicurezza di Windows</button>
+      <button class="btn primary" id="sacInstall">Installa ora</button>
+    </div>`);
+  const read = async () => {
+    const r = await api.request('sacState');
+    const [label, color] = SAC_STATE[r?.state] ?? SAC_STATE.none;
+    const el = $('#sacState'); if (el) el.innerHTML = `<b style="color:${color}">${label}</b>`;
+  };
+  $('#sacRefresh').addEventListener('click', read);
+  $('#sacOpen').addEventListener('click', () => api.send('openSac'));
+  $('#sacInstall').addEventListener('click', () => { closeModal(); api.send('applyUpdate'); });
+  read();
 }
 
 /* ================= toasts ================= */
@@ -1444,6 +1491,7 @@ const Mock = {
       case 'scanSteam': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [{ appId: '2399420', name: 'Le Mans Ultimate', exes: [{ exe: 'Le Mans Ultimate.exe', path: 'C:\\x', size: 9e7 }], icon: null }] }), 600); return;
       case 'runningApps': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [] }), 300); return;
       case 'browseExe': onMessage({ type: 'reply', id: m.id, data: null }); return;
+      case 'sacState': onMessage({ type: 'reply', id: m.id, data: { state: 'on' } }); return;
       case 'stutterFix': onMessage({ type: 'reply', id: m.id, data: { ok: true, message: m.code.startsWith('fans:') ? 'Ventole GPU +10% nel profilo Gaming.' : 'Impostazioni aperte.' } }); return;
       case 'clearStutters': this.stutters = []; onMessage({ type: 'reply', id: m.id, data: true }); return;
       case 'stutterLog': {
