@@ -37,15 +37,12 @@ input, select, button, textarea { font: inherit; color: inherit; }
 
 /* ---------- background ---------- */
 .aurora { position: fixed; inset: 0; z-index: 0; overflow: hidden; filter: blur(80px) saturate(140%); opacity: .55; pointer-events: none; }
-.aurora span { position: absolute; width: 46vw; height: 46vw; border-radius: 50%; animation: drift 26s ease-in-out infinite alternate; }
+.aurora span { position: absolute; width: 46vw; height: 46vw; border-radius: 50%; }
 .aurora span:nth-child(1) { background: radial-gradient(circle, var(--accent) 0, transparent 62%); top: -18vw; left: 8vw; transition: background 1.2s; }
-.aurora span:nth-child(2) { background: radial-gradient(circle, var(--violet) 0, transparent 62%); bottom: -22vw; right: -6vw; animation-duration: 32s; animation-delay: -8s; }
-.aurora span:nth-child(3) { background: radial-gradient(circle, var(--pink) 0, transparent 65%); bottom: -10vw; left: 30vw; width: 30vw; height: 30vw; opacity: .5; animation-duration: 38s; animation-delay: -14s; }
-@keyframes drift {
-  0% { transform: translate(0, 0) scale(1); }
-  50% { transform: translate(6vw, 4vw) scale(1.15); }
-  100% { transform: translate(-4vw, 7vw) scale(.92); }
-}
+.aurora span:nth-child(2) { background: radial-gradient(circle, var(--violet) 0, transparent 62%); bottom: -22vw; right: -6vw; }
+.aurora span:nth-child(3) { background: radial-gradient(circle, var(--pink) 0, transparent 65%); bottom: -10vw; left: 30vw; width: 30vw; height: 30vw; opacity: .5; }
+/* The background is static on purpose: moving it forced every blurred panel to be redrawn at each frame. */
+body.idle *, body.idle *::before, body.idle *::after { animation-play-state: paused !important; }
 .grid-overlay {
   position: fixed; inset: 0; z-index: 0; pointer-events: none; opacity: .35;
   background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);

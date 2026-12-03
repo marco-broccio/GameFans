@@ -52,6 +52,8 @@ function onMessage(m) {
   switch (m.type) {
     case 'state': onState(m.data); break;
     case 'settings': onSettings(m.data); break;
+    case 'stress': S.stress = m.data; if (S.page === 'stress') updateStress(); break;
+    case 'active': setUiActive(m.data.active); break;
     case 'update': {
       const was = S.update?.state;
       S.update = m.data; renderUpdate();
@@ -91,7 +93,7 @@ function go(page) {
   render(page);
 }
 function render(page = S.page) {
-  ({ dashboard: renderDashboard, fans: renderFans, profiles: renderProfiles, games: renderGames, rgb: renderRgb, overlay: renderOverlay, settings: renderSettings })[page]?.();
+  ({ dashboard: renderDashboard, fans: renderFans, profiles: renderProfiles, games: renderGames, rgb: renderRgb, overlay: renderOverlay, stress: renderStress, settings: renderSettings })[page]?.();
 }
 
 /* ================= spinning fans ================= */
@@ -117,16 +119,25 @@ function setSpin(id, rpm, pct) {
     el.closest('.fan-svg')?.classList.toggle('spin', on);
   });
 }
+/* Animations only run while the window is in use: in the background they would just burn GPU. */
+let uiActive = true;
+function setUiActive(on) {
+  uiActive = on;
+  document.body.classList.toggle('idle', !on);
+}
+document.addEventListener('visibilitychange', () => setUiActive(!document.hidden));
 let lastFrame = performance.now();
 function frame(t) {
+  requestAnimationFrame(frame);
+  // 30 fps is plenty for the fans, also on 144/240 Hz monitors.
+  if (!uiActive || t - lastFrame < 32) return;
   const dt = Math.min(0.1, (t - lastFrame) / 1000); lastFrame = t;
   for (const [el, o] of spinners) {
     if (!el.isConnected) { spinners.delete(el); continue; }
     o.cur += (o.target - o.cur) * Math.min(1, dt * 1.8);
     o.angle = (o.angle + o.cur * dt) % 360;
-    el.style.transform = `rotate(${o.angle}deg)`;
+    if (o.cur > 0.5) el.style.transform = `rotate(${o.angle}deg)`;
   }
-  requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 
@@ -1003,8 +1014,11 @@ function rgbPreviewColor(c, x, n, t) {
   }
   return v.map(q => q * bri);
 }
+let lastRgbFrame = 0;
 function rgbPreviewFrame(now) {
-  if (S.page === 'rgb') {
+  requestAnimationFrame(rgbPreviewFrame);
+  if (uiActive && S.page === 'rgb' && now - lastRgbFrame >= 32) {
+    lastRgbFrame = now;
     const t = now / 1000;
     $$('#page-rgb [data-strip]').forEach(strip => {
       const card = strip.closest('.rgb-card'), id = card.dataset.rzone;
@@ -1017,7 +1031,6 @@ function rgbPreviewFrame(now) {
       });
     });
   }
-  requestAnimationFrame(rgbPreviewFrame);
 }
 requestAnimationFrame(rgbPreviewFrame);
 
@@ -1285,6 +1298,55 @@ function updateOverlayStatus() {
     : `Overlay ${f?.shown ? 'visibile' : 'in avvio'} · gli FPS compariranno quando parte un gioco DirectX`;
 }
 
+/* ================= stress test ================= */
+const stressChoice = { target: 'cpu', minutes: 5 };
+function renderStress() {
+  const el = $('#page-stress'), s = S.settings;
+  if (!s) { el.innerHTML = '<div class="spinner"></div>'; return; }
+  const seg = (key, options) => `<div class="seg">${options.map(([v, l]) => `<button data-st${key}="${v}" class="${String(stressChoice[key]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  el.innerHTML = `
+    <div class="head"><div><h1>Stress test</h1><p class="subtitle">Porta CPU e GPU al massimo per controllare temperature, raffreddamento e stabilità.</p></div></div>
+    <div class="alert warn"><div>Il PC scalderà e consumerà molto. Il test si ferma da solo a <b>${s.failsafeCpu}° (CPU)</b> e <b>${s.failsafeGpu}° (GPU)</b>, le soglie critiche delle Impostazioni. Chiudi i giochi prima di iniziare.</div></div>
+    <div class="set-grid">
+      <div class="glass card">
+        <h3>Test</h3>
+        <div class="set-row"><div>Cosa mettere sotto carico</div>${seg('target', [['cpu', 'CPU'], ['gpu', 'GPU'], ['both', 'Entrambe']])}</div>
+        <div class="set-row"><div>Durata</div>${seg('minutes', [[1, '1 min'], [5, '5 min'], [15, '15 min'], [30, '30 min']])}</div>
+        <div class="set-row"><div>Ventole<small>Seguono il profilo attivo</small></div><button class="btn primary" id="stressBtn">Avvia</button></div>
+      </div>
+      <div class="glass card"><h3>Andamento</h3><div id="stressLive"></div></div>
+    </div>`;
+  for (const key of ['target', 'minutes'])
+    $$(`[data-st${key}]`, el).forEach(b => b.addEventListener('click', () => {
+      stressChoice[key] = key === 'minutes' ? +b.dataset['st' + key] : b.dataset['st' + key];
+      $$(`[data-st${key}]`, el).forEach(x => x.classList.toggle('on', x === b));
+    }));
+  $('#stressBtn').addEventListener('click', async () => {
+    if (S.stress?.running) { api.send('stressStop'); return; }
+    const t = stressChoice.target;
+    const r = await api.request('stressStart', { cpu: t !== 'gpu', gpu: t !== 'cpu', minutes: stressChoice.minutes });
+    if (r?.error) toast('Test non avviato', r.error, '#ff4d5e', ICONS.fire);
+  });
+  updateStress();
+  api.send('stressStatus');
+}
+function updateStress() {
+  const box = $('#stressLive'); if (!box) return;
+  const t = S.stress, btn = $('#stressBtn');
+  btn.textContent = t?.running ? 'Ferma' : 'Avvia';
+  btn.classList.toggle('danger', !!t?.running);
+  btn.classList.toggle('primary', !t?.running);
+  if (!t || (!t.running && !t.message)) { box.innerHTML = '<p class="fan-sub">Nessun test eseguito.</p>'; return; }
+  const clock = n => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
+  const row = (label, value, sub = '') => `<div class="set-row"><div>${label}<small>${sub}</small></div><b class="num">${value}</b></div>`;
+  const temp = (now, max, watt) => `${t.running ? fmt(now) + '° · ' : ''}max ${fmt(max)}° · ${fmt(watt)} W`;
+  box.innerHTML =
+    row(t.running ? 'In corso' : esc(t.message), `${clock(t.elapsedSec)} / ${clock(t.durationSec)}`)
+    + `<div class="progress"><i style="width:${Math.min(100, 100 * t.elapsedSec / t.durationSec)}%"></i></div>`
+    + (t.cpu ? row('CPU', temp(t.cpuTemp, t.cpuTempMax, t.cpuPowerMax), `${t.cpuThreads} thread · errori di calcolo: ${t.cpuErrors}`) : '')
+    + (t.gpu ? row('GPU', temp(t.gpuTemp, t.gpuTempMax, t.gpuPowerMax), esc(t.gpuAdapter)) : '');
+}
+
 /* ================= settings ================= */
 function renderSettings() {
   const el = $('#page-settings'), s = S.settings;
@@ -1499,6 +1561,8 @@ const Mock = {
       case 'scanSteam': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [{ appId: '2399420', name: 'Le Mans Ultimate', exes: [{ exe: 'Le Mans Ultimate.exe', path: 'C:\\x', size: 9e7 }], icon: null }] }), 600); return;
       case 'runningApps': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [] }), 300); return;
       case 'browseExe': onMessage({ type: 'reply', id: m.id, data: null }); return;
+      case 'stressStart': onMessage({ type: 'reply', id: m.id, data: {} }); onMessage({ type: 'stress', data: { running: true, cpu: m.cpu, gpu: m.gpu, elapsedSec: 42, durationSec: m.minutes * 60, cpuTemp: 78, gpuTemp: 66, cpuTempMax: 81, gpuTempMax: 68, cpuPowerMax: 118, gpuPowerMax: 285, cpuThreads: 16, cpuErrors: 0, gpuAdapter: 'NVIDIA GeForce RTX 5070 Ti', message: null } }); return;
+      case 'stressStop': case 'stressStatus': return;
       case 'sacState': onMessage({ type: 'reply', id: m.id, data: { state: 'on' } }); return;
       case 'stutterFix': onMessage({ type: 'reply', id: m.id, data: { ok: true, message: m.code.startsWith('fans:') ? 'Ventole GPU +10% nel profilo Gaming.' : 'Impostazioni aperte.' } }); return;
       case 'clearStutters': this.stutters = []; onMessage({ type: 'reply', id: m.id, data: true }); return;

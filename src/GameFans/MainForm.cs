@@ -63,6 +63,9 @@ public sealed class MainForm : Form
         {
             _rgb.SetContext(s.CpuTemp, s.GpuTemp, s.Active.Color);
             _lastState = s;
+            var wasRunning = _stress.Running;
+            _stress.Check(s, _store.Current.FailsafeCpu, _store.Current.FailsafeGpu);
+            if (wasRunning && _webReady && Visible && WindowState != FormWindowState.Minimized) Send("stress", _stress.Status);
             if (_webReady && Visible && WindowState != FormWindowState.Minimized) Send("state", s);
         };
         _engine.ActiveChanged += OnActiveChanged;
@@ -167,6 +170,8 @@ public sealed class MainForm : Form
         }
         catch { return ""; }
     }
+
+    private readonly StressTest _stress = new();
 
     // ---------- overlay ----------
 
@@ -331,7 +336,7 @@ public sealed class MainForm : Form
     /// </summary>
     private void TryAutoApply()
     {
-        if (_exiting || !_updater.HasPending || !_store.Current.AutoUpdate || !_updater.AutoApplyAllowed) return;
+        if (_exiting || !_updater.HasPending || !_store.Current.AutoUpdate || !_updater.AutoApplyAllowed || _stress.Running) return;
         var a = _lastActive;
         if (a == null || a.Reason is "game" or "failsafe") return;
         var userInWindow = Visible && WindowState != FormWindowState.Minimized && ActiveForm == this;
@@ -458,7 +463,7 @@ public sealed class MainForm : Form
             switch (cmd)
             {
                 case "ready":
-                    _webReady = true;
+                    _webReady = true; Send("active", new { active = ActiveForm == this });
                     Send("app", new { version = _updater.CurrentVersion, repo = Updater.RepoUrl, admin = Elevation.IsAdmin(), driver = Driver.PawnIoInstalled(), dataDir = SettingsStore.Dir, writeError = SettingsStore.WriteError });
                     Send("update", _updater.Status);
                     Send("rgb", _rgb.Status);
@@ -666,6 +671,22 @@ public sealed class MainForm : Form
                     if (_overlayPageOpen) OverlayTick();
                     break;
 
+                case "stressStart":
+                    var problem = _stress.Start(P("cpu").GetBoolean(), P("gpu").GetBoolean(), P("minutes").GetInt32(),
+                        _lastState?.CpuTemp, _lastState?.GpuTemp);
+                    Send("reply", new { error = problem }, id);
+                    Send("stress", _stress.Status);
+                    break;
+
+                case "stressStop":
+                    _stress.Stop("Fermato da te.");
+                    Send("stress", _stress.Status);
+                    break;
+
+                case "stressStatus":
+                    Send("stress", _stress.Status);
+                    break;
+
                 case "resetFpsMin":
                     _fps.ResetMin();
                     break;
@@ -758,6 +779,18 @@ public sealed class MainForm : Form
         Activate();
     }
 
+    protected override void OnActivated(EventArgs e)
+    {
+        base.OnActivated(e);
+        if (_webReady) Send("active", new { active = true });
+    }
+
+    protected override void OnDeactivate(EventArgs e)
+    {
+        base.OnDeactivate(e);
+        if (_webReady && !_exiting) Send("active", new { active = false });
+    }
+
     public void BringToFrontFromOtherInstance() => Ui(ShowWindow);
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -795,6 +828,7 @@ public sealed class MainForm : Form
         _tray.Visible = false;
         _overlayTimer.Stop();
         _graphTimer.Stop();
+        _stress.Dispose();
         try { UnregisterHotKey(Handle, HotkeyOverlay); } catch { }
         _overlay?.Close();
         _fps.Dispose();   // stops the ETW session
