@@ -51,6 +51,9 @@ public sealed class FanEngine : IDisposable
 
     public AppSettings Settings => _store.Current;
 
+    /// <summary>Id of a profile that temporarily wins over games and default (stress test), or null.</summary>
+    public Func<string?>? ProfileOverride { get; set; }
+
     public FanEngine(SettingsStore store)
     {
         _store = store;
@@ -157,6 +160,9 @@ public sealed class FanEngine : IDisposable
         {
             _activeGame = null;
         }
+
+        if (ProfileOverride?.Invoke() is string id && s.Profiles.FirstOrDefault(p => p.Id == id) is Profile test)
+            return (test, "test");
 
         if (_activeGame != null)
         {

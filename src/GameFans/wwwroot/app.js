@@ -155,7 +155,7 @@ function onState(st) {
 
   document.documentElement.style.setProperty('--accent', st.active.reason === 'failsafe' ? '#ff4d5e' : st.active.color);
   $('#activeName').textContent = st.active.game ?? st.active.profileName;
-  $('#activeReason').textContent = { game: 'In gioco · ' + st.active.profileName, default: 'Desktop', failsafe: 'Protezione termica' }[st.active.reason] ?? '';
+  $('#activeReason').textContent = { game: 'In gioco · ' + st.active.profileName, test: 'Stress test', default: 'Desktop', failsafe: 'Protezione termica' }[st.active.reason] ?? '';
   $('#mbName').textContent = st.motherboard || '—';
 
   const fansChanged = !prev || prev.fans.map(f => f.id + f.name + f.hidden + f.group).join() !== st.fans.map(f => f.id + f.name + f.hidden + f.group).join();
@@ -216,9 +216,10 @@ function renderDashboard() {
   if (!st) { el.innerHTML = `<div class="spinner"></div>`; return; }
   const a = st.active;
   const icon = a.gameExe && S.icons[a.gameExe] ? `<img src="${S.icons[a.gameExe]}">` : (a.reason === 'game' ? ICONS.game : a.reason === 'failsafe' ? ICONS.fire : ICONS.desk);
-  const title = a.reason === 'game' ? esc(a.game) : a.reason === 'failsafe' ? 'Protezione termica' : 'Modalità desktop';
+  const title = a.reason === 'game' ? esc(a.game) : a.reason === 'failsafe' ? 'Protezione termica' : a.reason === 'test' ? 'Stress test' : 'Modalità desktop';
   const desc = a.reason === 'game' ? `Profilo <b>${esc(a.profileName)}</b> applicato automaticamente`
     : a.reason === 'failsafe' ? 'Temperatura critica: tutte le ventole al 100%'
+    : a.reason === 'test' ? `Profilo <b>${esc(a.profileName)}</b> applicato per la durata del test`
     : a.profileId === 'bios' ? 'Nessun gioco attivo · le ventole seguono le curve del BIOS'
     : `Nessun gioco attivo · profilo predefinito <b>${esc(a.profileName)}</b>`;
   const ctrl = st.fans.filter(f => f.controlled).length;
@@ -1299,20 +1300,27 @@ function updateOverlayStatus() {
 }
 
 /* ================= stress test ================= */
-const stressChoice = { target: 'cpu', minutes: 5 };
+const stressChoice = { target: 'cpu', minutes: 5, profileId: '', autoStop: true };
 function renderStress() {
   const el = $('#page-stress'), s = S.settings;
   if (!s) { el.innerHTML = '<div class="spinner"></div>'; return; }
   const seg = (key, options) => `<div class="seg">${options.map(([v, l]) => `<button data-st${key}="${v}" class="${String(stressChoice[key]) === String(v) ? 'on' : ''}">${l}</button>`).join('')}</div>`;
+  if (!s.profiles.some(p => p.id === stressChoice.profileId)) stressChoice.profileId = '';
+  const warning = () => `Il PC scalderà e consumerà molto. ${stressChoice.autoStop
+    ? `Il test si ferma da solo a <b>${s.failsafeCpu}° (CPU)</b> e <b>${s.failsafeGpu}° (GPU)</b>, le soglie critiche delle Impostazioni.`
+    : '<b>Lo stop a temperatura è disattivato</b>: il test continua anche oltre le soglie critiche.'} Chiudi i giochi prima di iniziare.`;
   el.innerHTML = `
     <div class="head"><div><h1>Stress test</h1><p class="subtitle">Porta CPU e GPU al massimo per controllare temperature, raffreddamento e stabilità.</p></div></div>
-    <div class="alert warn"><div>Il PC scalderà e consumerà molto. Il test si ferma da solo a <b>${s.failsafeCpu}° (CPU)</b> e <b>${s.failsafeGpu}° (GPU)</b>, le soglie critiche delle Impostazioni. Chiudi i giochi prima di iniziare.</div></div>
+    <div class="alert warn"><div id="stressWarn">${warning()}</div></div>
     <div class="set-grid">
       <div class="glass card">
         <h3>Test</h3>
         <div class="set-row"><div>Cosa mettere sotto carico</div>${seg('target', [['cpu', 'CPU'], ['gpu', 'GPU'], ['both', 'Entrambe']])}</div>
         <div class="set-row"><div>Durata</div>${seg('minutes', [[1, '1 min'], [5, '5 min'], [15, '15 min'], [30, '30 min']])}</div>
-        <div class="set-row"><div>Ventole<small>Seguono il profilo attivo</small></div><button class="btn primary" id="stressBtn">Avvia</button></div>
+        <div class="set-row"><div>Profilo ventole<small>Applicato solo durante il test. Sopra le soglie critiche le ventole vanno comunque al 100%</small></div>
+          <select id="stressProfile"><option value="">Quello attivo</option>${s.profiles.map(p => `<option value="${esc(p.id)}" ${p.id === stressChoice.profileId ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+        <div class="set-row"><div>Ferma alle soglie critiche<small>${s.failsafeCpu}° CPU · ${s.failsafeGpu}° GPU, modificabili nelle Impostazioni</small></div><label class="switch"><input type="checkbox" id="stressAutoStop" ${stressChoice.autoStop ? 'checked' : ''}><span></span></label></div>
+        <div class="set-row"><div></div><button class="btn primary" id="stressBtn">Avvia</button></div>
       </div>
       <div class="glass card"><h3>Andamento</h3><div id="stressLive"></div></div>
     </div>`;
@@ -1321,10 +1329,12 @@ function renderStress() {
       stressChoice[key] = key === 'minutes' ? +b.dataset['st' + key] : b.dataset['st' + key];
       $$(`[data-st${key}]`, el).forEach(x => x.classList.toggle('on', x === b));
     }));
+  $('#stressProfile').addEventListener('change', e => { stressChoice.profileId = e.target.value; });
+  $('#stressAutoStop').addEventListener('change', e => { stressChoice.autoStop = e.target.checked; $('#stressWarn').innerHTML = warning(); });
   $('#stressBtn').addEventListener('click', async () => {
     if (S.stress?.running) { api.send('stressStop'); return; }
     const t = stressChoice.target;
-    const r = await api.request('stressStart', { cpu: t !== 'gpu', gpu: t !== 'cpu', minutes: stressChoice.minutes });
+    const r = await api.request('stressStart', { cpu: t !== 'gpu', gpu: t !== 'cpu', minutes: stressChoice.minutes, profileId: stressChoice.profileId, autoStop: stressChoice.autoStop });
     if (r?.error) toast('Test non avviato', r.error, '#ff4d5e', ICONS.fire);
   });
   updateStress();
@@ -1343,6 +1353,8 @@ function updateStress() {
   box.innerHTML =
     row(t.running ? 'In corso' : esc(t.message), `${clock(t.elapsedSec)} / ${clock(t.durationSec)}`)
     + `<div class="progress"><i style="width:${Math.min(100, 100 * t.elapsedSec / t.durationSec)}%"></i></div>`
+    + (t.profileName ? row('Profilo testato', esc(t.profileName)) : '')
+    + (t.failsafeHit ? '<p class="fan-sub">Soglia critica superata: le ventole sono andate al 100%, quindi i valori non riflettono solo il profilo.</p>' : '')
     + (t.cpu ? row('CPU', temp(t.cpuTemp, t.cpuTempMax, t.cpuPowerMax), `${t.cpuThreads} thread · errori di calcolo: ${t.cpuErrors}`) : '')
     + (t.gpu ? row('GPU', temp(t.gpuTemp, t.gpuTempMax, t.gpuPowerMax), esc(t.gpuAdapter)) : '');
 }
@@ -1468,6 +1480,7 @@ function onActiveToast(a) {
   if (firstActive) { firstActive = false; return; }
   if (a.reason === 'game') toast(`${a.game} rilevato`, `Profilo ${a.profileName} attivo`, a.color, a.gameExe && S.icons[a.gameExe] ? `<img src="${S.icons[a.gameExe]}">` : ICONS.game);
   else if (a.reason === 'failsafe') toast('Protezione termica', 'Ventole al 100%', '#ff4d5e', ICONS.fire);
+  else if (a.reason === 'test') toast('Stress test', `Profilo ${a.profileName}`, a.color, ICONS.chip);
   else toast('Ritorno al desktop', a.profileId === 'bios' ? 'Ventole restituite al BIOS' : `Profilo ${a.profileName}`, a.color, ICONS.desk);
 }
 
@@ -1561,7 +1574,7 @@ const Mock = {
       case 'scanSteam': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [{ appId: '2399420', name: 'Le Mans Ultimate', exes: [{ exe: 'Le Mans Ultimate.exe', path: 'C:\\x', size: 9e7 }], icon: null }] }), 600); return;
       case 'runningApps': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [] }), 300); return;
       case 'browseExe': onMessage({ type: 'reply', id: m.id, data: null }); return;
-      case 'stressStart': onMessage({ type: 'reply', id: m.id, data: {} }); onMessage({ type: 'stress', data: { running: true, cpu: m.cpu, gpu: m.gpu, elapsedSec: 42, durationSec: m.minutes * 60, cpuTemp: 78, gpuTemp: 66, cpuTempMax: 81, gpuTempMax: 68, cpuPowerMax: 118, gpuPowerMax: 285, cpuThreads: 16, cpuErrors: 0, gpuAdapter: 'NVIDIA GeForce RTX 5070 Ti', message: null } }); return;
+      case 'stressStart': onMessage({ type: 'reply', id: m.id, data: {} }); onMessage({ type: 'stress', data: { running: true, cpu: m.cpu, gpu: m.gpu, elapsedSec: 42, durationSec: m.minutes * 60, cpuTemp: 78, gpuTemp: 66, cpuTempMax: 81, gpuTempMax: 68, cpuPowerMax: 118, gpuPowerMax: 285, cpuThreads: 16, cpuErrors: 0, gpuAdapter: 'NVIDIA GeForce RTX 5070 Ti', message: null, profileName: s.profiles.find(p => p.id === m.profileId)?.name ?? null, autoStop: m.autoStop, failsafeHit: false } }); return;
       case 'stressStop': case 'stressStatus': return;
       case 'sacState': onMessage({ type: 'reply', id: m.id, data: { state: 'on' } }); return;
       case 'stutterFix': onMessage({ type: 'reply', id: m.id, data: { ok: true, message: m.code.startsWith('fans:') ? 'Ventole GPU +10% nel profilo Gaming.' : 'Impostazioni aperte.' } }); return;

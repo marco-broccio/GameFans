@@ -59,6 +59,7 @@ public sealed class MainForm : Form
                 });
         };
         _rgb.Apply(CloneRgb(_store.Current.Rgb));
+        _engine.ProfileOverride = () => _stress.ProfileOverride;
         _engine.StateUpdated += s =>
         {
             _rgb.SetContext(s.CpuTemp, s.GpuTemp, s.Active.Color);
@@ -672,8 +673,11 @@ public sealed class MainForm : Form
                     break;
 
                 case "stressStart":
-                    var problem = _stress.Start(P("cpu").GetBoolean(), P("gpu").GetBoolean(), P("minutes").GetInt32(),
-                        _lastState?.CpuTemp, _lastState?.GpuTemp);
+                    var testId = P("profileId").GetString();
+                    var testProfile = _store.Current.Profiles.FirstOrDefault(p => p.Id == testId);
+                    var problem = !string.IsNullOrEmpty(testId) && testProfile == null ? "Il profilo scelto non esiste più."
+                        : _stress.Start(P("cpu").GetBoolean(), P("gpu").GetBoolean(), P("minutes").GetInt32(),
+                            _lastState?.CpuTemp, _lastState?.GpuTemp, testProfile, P("autoStop").GetBoolean());
                     Send("reply", new { error = problem }, id);
                     Send("stress", _stress.Status);
                     break;

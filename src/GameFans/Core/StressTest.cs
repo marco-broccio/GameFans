@@ -10,11 +10,12 @@ namespace GameFans.Core;
 public sealed record StressStatus(
     bool Running, bool Cpu, bool Gpu, int ElapsedSec, int DurationSec,
     double? CpuTemp, double? GpuTemp, double CpuTempMax, double GpuTempMax, double CpuPowerMax, double GpuPowerMax,
-    int CpuThreads, int CpuErrors, string GpuAdapter, string? Message);
+    int CpuThreads, int CpuErrors, string GpuAdapter, string? Message,
+    string? ProfileName, bool AutoStop, bool FailsafeHit);
 
 /// <summary>
-/// Full load on CPU and/or GPU for a limited time. Stops by itself at the thermal limits
-/// set in the app, when a temperature can't be read, or when the time is up.
+/// Full load on CPU and/or GPU for a limited time. Stops by itself when a temperature can't be read
+/// or when the time is up, and, if asked, at the thermal limits set in the app.
 /// </summary>
 public sealed class StressTest : IDisposable
 {
@@ -28,8 +29,14 @@ public sealed class StressTest : IDisposable
     private double? _cpuTemp, _gpuTemp;
     private string _adapter = "";
     private string? _message;
+    private volatile string? _profileId;
+    private string? _profileName;
+    private bool _autoStop, _failsafeHit;
 
     public bool Running => _cts is { IsCancellationRequested: false };
+
+    /// <summary>Profile to apply while the test runs, or null to leave the active one.</summary>
+    public string? ProfileOverride => Running ? _profileId : null;
 
     public StressStatus Status
     {
@@ -38,12 +45,14 @@ public sealed class StressTest : IDisposable
             lock (_lock)
                 return new StressStatus(Running, _cpu, _gpu, (int)_clock.Elapsed.TotalSeconds, _duration,
                     _cpuTemp, _gpuTemp, _cpuTempMax, _gpuTempMax, _cpuPowerMax, _gpuPowerMax,
-                    Environment.ProcessorCount, _cpuErrors, _adapter, _message);
+                    Environment.ProcessorCount, _cpuErrors, _adapter, _message,
+                    _profileName, _autoStop, _failsafeHit);
         }
     }
 
     /// <summary>Returns why the test can't start, or null when it started.</summary>
-    public string? Start(bool cpu, bool gpu, int minutes, double? cpuTemp, double? gpuTemp)
+    public string? Start(bool cpu, bool gpu, int minutes, double? cpuTemp, double? gpuTemp,
+        Profile? profile, bool autoStop)
     {
         lock (_lock)
         {
@@ -59,6 +68,8 @@ public sealed class StressTest : IDisposable
             _cpuTemp = cpuTemp; _gpuTemp = gpuTemp;
             _cpuTempMax = _gpuTempMax = _cpuPowerMax = _gpuPowerMax = 0;
             _adapter = ""; _message = null;
+            _profileId = profile?.Id; _profileName = profile?.Name;
+            _autoStop = autoStop; _failsafeHit = false;
             _cts = new CancellationTokenSource();
             _clock.Restart();
             var token = _cts.Token;
@@ -66,7 +77,7 @@ public sealed class StressTest : IDisposable
                 for (var i = 0; i < Environment.ProcessorCount; i++)
                     Run(() => CpuLoad(token), "StressCpu" + i);
             if (gpu) Run(() => GpuLoad(token), "StressGpu");
-            Log.Write($"Stress test avviato (CPU={cpu}, GPU={gpu}, {_duration / 60} min)");
+            Log.Write($"Stress test avviato (CPU={cpu}, GPU={gpu}, {_duration / 60} min, profilo={_profileName ?? "attivo"}, stop a soglia={autoStop})");
             return null;
         }
     }
@@ -91,7 +102,7 @@ public sealed class StressTest : IDisposable
         }
     }
 
-    /// <summary>Called at every sensor reading: records the peaks and applies the limits.</summary>
+    /// <summary>Called at every sensor reading: records the peaks and applies the stop conditions.</summary>
     public void Check(EngineState s, double cpuLimit, double gpuLimit)
     {
         string? stop = null;
@@ -105,8 +116,10 @@ public sealed class StressTest : IDisposable
             _gpuPowerMax = Math.Max(_gpuPowerMax, s.GpuPower ?? 0);
             _missingTemp = (_cpu && s.CpuTemp is not > 0) || (_gpu && s.GpuTemp is not > 0) ? _missingTemp + 1 : 0;
 
-            if (_cpu && s.CpuTemp >= cpuLimit) stop = $"CPU a {s.CpuTemp:0}°: raggiunta la soglia critica di {cpuLimit:0}°.";
-            else if (_gpu && s.GpuTemp >= gpuLimit) stop = $"GPU a {s.GpuTemp:0}°: raggiunta la soglia critica di {gpuLimit:0}°.";
+            _failsafeHit |= s.Failsafe;
+
+            if (_autoStop && _cpu && s.CpuTemp >= cpuLimit) stop = $"CPU a {s.CpuTemp:0}°: raggiunta la soglia critica di {cpuLimit:0}°.";
+            else if (_autoStop && _gpu && s.GpuTemp >= gpuLimit) stop = $"GPU a {s.GpuTemp:0}°: raggiunta la soglia critica di {gpuLimit:0}°.";
             else if (_missingTemp >= 5) stop = "Temperatura non più leggibile.";
             else if (_clock.Elapsed.TotalSeconds >= _duration) stop = "Test completato.";
         }
