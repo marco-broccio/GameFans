@@ -351,6 +351,10 @@ input[type=range]::-webkit-slider-thumb {
 .card h3 { margin: 0 0 6px; font-size: 16px; }
 .progress { height: 8px; border-radius: 8px; background: rgba(255, 255, 255, .07); overflow: hidden; margin-top: 12px; }
 .progress i { display: block; height: 100%; background: linear-gradient(90deg, var(--green), var(--cyan)); transition: width .4s; }
+.stress-stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.set-grid.stress-grid { grid-template-columns: minmax(0, 1fr); }
+.stress-chart { margin: 12px 0; }
+.stress-chart svg { display: block; width: 100%; height: 120px; margin-top: 6px; background: rgba(0, 0, 0, .2); border: 1px solid var(--line); border-radius: 12px; }
 
 /* ---------- power ---------- */
 .power-card { padding: 24px; }

@@ -289,7 +289,7 @@ function renderDashboard() {
       </div>
       <div class="power-bar" id="pwBar"></div>
       <div class="power-list" id="pwList"></div>
-      <p class="fan-sub" style="margin:14px 0 0">CPU e GPU sono letti dai sensori. Scheda madre, RAM, dischi e ventole non hanno sensori di potenza: i loro valori sono stimati dall'attività attuale.</p>
+      <p class="fan-sub" style="margin:14px 0 0">CPU e GPU sono letti dai sensori. Scheda madre, RAM, dischi e ventole non hanno sensori di potenza: i loro valori sono stime indicative, non misure: per i dischi riconosciuti si usano i consumi dichiarati dal produttore, per il resto valori tipici. Per il consumo reale serve un misuratore alla presa.</p>
     </div>`;
   liveUpdate();
 }
@@ -1312,7 +1312,7 @@ function renderStress() {
   el.innerHTML = `
     <div class="head"><div><h1>Stress test</h1><p class="subtitle">Porta CPU e GPU al massimo per controllare temperature, raffreddamento e stabilità.</p></div></div>
     <div class="alert warn"><div id="stressWarn">${warning()}</div></div>
-    <div class="set-grid">
+    <div class="set-grid stress-grid">
       <div class="glass card">
         <h3>Test</h3>
         <div class="set-row"><div>Cosa mettere sotto carico</div>${seg('target', [['cpu', 'CPU'], ['gpu', 'GPU'], ['both', 'Entrambe']])}</div>
@@ -1349,14 +1349,39 @@ function updateStress() {
   if (!t || (!t.running && !t.message)) { box.innerHTML = '<p class="fan-sub">Nessun test eseguito.</p>'; return; }
   const clock = n => `${Math.floor(n / 60)}:${String(n % 60).padStart(2, '0')}`;
   const row = (label, value, sub = '') => `<div class="set-row"><div>${label}<small>${sub}</small></div><b class="num">${value}</b></div>`;
-  const temp = (now, max, watt) => `${t.running ? fmt(now) + '° · ' : ''}max ${fmt(max)}° · ${fmt(watt)} W`;
+  const tile = (label, value, sub) => `<div class="stat"><small>${label}</small><b class="num">${value}</b><small>${sub}</small></div>`;
+  const part = (name, sub, p, limit) => {
+    const temp = p.temp, margin = temp.max == null ? null : limit - temp.max;
+    return `<div class="set-row"><div>${name}<small>${sub}</small></div></div><div class="stress-stats">`
+      + tile('Temperatura', `${fmt(temp.now)}°`, `media ${fmt(temp.avg)}° · max ${fmt(temp.max)}°`)
+      + tile('Salita', temp.max == null ? '—' : `+${fmt(temp.max - temp.start)}°`, `partenza ${fmt(temp.start)}°`)
+      + tile('Margine dalla soglia', margin == null ? '—' : `${fmt(margin)}°`, margin <= 0 ? 'soglia raggiunta' : `soglia ${limit}°`)
+      + (p.hotspot.max != null ? tile('Hotspot', `${fmt(p.hotspot.now)}°`, `max ${fmt(p.hotspot.max)}°`) : '')
+      + tile('Potenza', `${fmt(p.power.now)} W`, `media ${fmt(p.power.avg)} · max ${fmt(p.power.max)} W`)
+      + tile('Frequenza', `${fmt(p.clock.now)} MHz`, `media ${fmt(p.clock.avg)} · max ${fmt(p.clock.max)}`)
+      + tile('Carico', `${fmt(p.load.now)}%`, `medio ${fmt(p.load.avg)}%`)
+      + '</div>';
+  };
   box.innerHTML =
     row(t.running ? 'In corso' : esc(t.message), `${clock(t.elapsedSec)} / ${clock(t.durationSec)}`)
     + `<div class="progress"><i style="width:${Math.min(100, 100 * t.elapsedSec / t.durationSec)}%"></i></div>`
     + (t.profileName ? row('Profilo testato', esc(t.profileName)) : '')
     + (t.failsafeHit ? '<p class="fan-sub">Soglia critica superata: le ventole sono andate al 100%, quindi i valori non riflettono solo il profilo.</p>' : '')
-    + (t.cpu ? row('CPU', temp(t.cpuTemp, t.cpuTempMax, t.cpuPowerMax), `${t.cpuThreads} thread · errori di calcolo: ${t.cpuErrors}`) : '')
-    + (t.gpu ? row('GPU', temp(t.gpuTemp, t.gpuTempMax, t.gpuPowerMax), esc(t.gpuAdapter)) : '');
+    + stressChart(t)
+    + (t.cpu ? part('CPU', `${t.cpuThreads} thread · errori di calcolo: ${t.cpuErrors}`, t.cpuStats, S.settings.failsafeCpu) : '')
+    + (t.gpu ? part('GPU', esc(t.gpuAdapter), t.gpuStats, S.settings.failsafeGpu) : '')
+    + (t.fans.length ? '<div class="set-row"><div>Ventole</div></div><div class="stress-stats">'
+      + t.fans.map(f => tile(esc(f.name), f.percent == null ? '—' : `${fmt(f.percent)}%`, f.rpm == null ? '' : `${fmt(f.rpm)} RPM`)).join('') + '</div>' : '');
+}
+/* Temperatures from the start of the test (cyan CPU, pink GPU, as in the dashboard). */
+function stressChart(t) {
+  const values = t.history.flatMap(h => [h[1], h[2]]).filter(v => v > 0);
+  if (t.history.length < 2 || !values.length) return '';
+  const lo = Math.floor(Math.min(...values) / 10) * 10, hi = Math.max(lo + 10, Math.ceil(Math.max(...values) / 10) * 10);
+  const end = t.history[t.history.length - 1][0] || 1;
+  const line = (i, color) => `<polyline fill="none" stroke="${color}" stroke-width="2" vector-effect="non-scaling-stroke" points="${t.history.filter(h => h[i] > 0).map(h => `${(600 * h[0] / end).toFixed(1)},${(120 - 120 * (h[i] - lo) / (hi - lo)).toFixed(1)}`).join(' ')}"/>`;
+  return `<div class="stress-chart"><div class="fan-sub">Temperature · ${lo}–${hi}° · <span style="color:#00e5ff">CPU</span> · <span style="color:#ff2e88">GPU</span></div>`
+    + `<svg viewBox="0 0 600 120" preserveAspectRatio="none">${line(1, '#00e5ff')}${line(2, '#ff2e88')}</svg></div>`;
 }
 
 /* ================= settings ================= */
@@ -1574,7 +1599,16 @@ const Mock = {
       case 'scanSteam': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [{ appId: '2399420', name: 'Le Mans Ultimate', exes: [{ exe: 'Le Mans Ultimate.exe', path: 'C:\\x', size: 9e7 }], icon: null }] }), 600); return;
       case 'runningApps': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [] }), 300); return;
       case 'browseExe': onMessage({ type: 'reply', id: m.id, data: null }); return;
-      case 'stressStart': onMessage({ type: 'reply', id: m.id, data: {} }); onMessage({ type: 'stress', data: { running: true, cpu: m.cpu, gpu: m.gpu, elapsedSec: 42, durationSec: m.minutes * 60, cpuTemp: 78, gpuTemp: 66, cpuTempMax: 81, gpuTempMax: 68, cpuPowerMax: 118, gpuPowerMax: 285, cpuThreads: 16, cpuErrors: 0, gpuAdapter: 'NVIDIA GeForce RTX 5070 Ti', message: null, profileName: s.profiles.find(p => p.id === m.profileId)?.name ?? null, autoStop: m.autoStop, failsafeHit: false } }); return;
+      case 'stressStart': {
+        const k = (now, start, avg, max) => ({ now, start, avg, max });
+        onMessage({ type: 'reply', id: m.id, data: {} });
+        onMessage({ type: 'stress', data: { running: true, cpu: m.cpu, gpu: m.gpu, elapsedSec: 42, durationSec: m.minutes * 60, cpuThreads: 16, cpuErrors: 0, gpuAdapter: 'NVIDIA GeForce RTX 5070 Ti', message: null, profileName: s.profiles.find(p => p.id === m.profileId)?.name ?? null, autoStop: m.autoStop, failsafeHit: false,
+          cpuStats: { temp: k(78, 46, 72, 81), power: k(115, 32, 108, 118), load: k(100, 6, 98, 100), clock: k(5150, 5200, 5180, 5250), hotspot: k(null, null, null, null) },
+          gpuStats: { temp: k(66, 40, 61, 68), power: k(280, 22, 262, 285), load: k(99, 3, 97, 100), clock: k(2760, 2805, 2775, 2820), hotspot: k(75, 49, 70, 77) },
+          fans: [{ name: 'CPU Fan', percent: 70, rpm: 1540 }, { name: 'Sistema 1', percent: 60, rpm: 900 }],
+          history: Array.from({ length: 43 }, (_, x) => [x, 81 - 35 * Math.exp(-x / 10), 68 - 28 * Math.exp(-x / 15)]) } });
+        return;
+      }
       case 'stressStop': case 'stressStatus': return;
       case 'sacState': onMessage({ type: 'reply', id: m.id, data: { state: 'on' } }); return;
       case 'stutterFix': onMessage({ type: 'reply', id: m.id, data: { ok: true, message: m.code.startsWith('fans:') ? 'Ventole GPU +10% nel profilo Gaming.' : 'Impostazioni aperte.' } }); return;

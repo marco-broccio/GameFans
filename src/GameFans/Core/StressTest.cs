@@ -4,12 +4,44 @@ using Vortice.D3DCompiler;
 using Vortice.Direct3D;
 using Vortice.Direct3D11;
 using Vortice.DXGI;
+using PrimitiveTopology = Vortice.Direct3D.PrimitiveTopology;
 
 namespace GameFans.Core;
 
+/// <summary>One reading over the test: latest value, first, average and peak.</summary>
+public sealed class StressMetric
+{
+    private double _sum;
+    private int _count;
+    public double? Now { get; private set; }
+    public double? Start { get; private set; }
+    public double? Max { get; private set; }
+    public double? Avg => _count > 0 ? _sum / _count : null;
+
+    public void Add(double? v)
+    {
+        Now = v;
+        if (v is not > 0) return;   // 0 = sensor not readable
+        Start ??= v;
+        Max = Math.Max(Max ?? 0, v.Value);
+        _sum += v.Value; _count++;
+    }
+
+    public StressMetric Copy() => (StressMetric)MemberwiseClone();
+}
+
+public sealed record StressPart(
+    StressMetric Temp, StressMetric Power, StressMetric Load, StressMetric Clock, StressMetric Hotspot)
+{
+    public static StressPart New() => new(new(), new(), new(), new(), new());
+    public StressPart Copy() => new(Temp.Copy(), Power.Copy(), Load.Copy(), Clock.Copy(), Hotspot.Copy());
+}
+
+public sealed record StressFan(string Name, double? Percent, double? Rpm);
+
 public sealed record StressStatus(
     bool Running, bool Cpu, bool Gpu, int ElapsedSec, int DurationSec,
-    double? CpuTemp, double? GpuTemp, double CpuTempMax, double GpuTempMax, double CpuPowerMax, double GpuPowerMax,
+    StressPart CpuStats, StressPart GpuStats, List<StressFan> Fans, List<double?[]> History,
     int CpuThreads, int CpuErrors, string GpuAdapter, string? Message,
     string? ProfileName, bool AutoStop, bool FailsafeHit);
 
@@ -25,8 +57,9 @@ public sealed class StressTest : IDisposable
     private readonly Stopwatch _clock = new();
     private bool _cpu, _gpu;
     private int _duration, _cpuErrors, _missingTemp;
-    private double _cpuTempMax, _gpuTempMax, _cpuPowerMax, _gpuPowerMax;
-    private double? _cpuTemp, _gpuTemp;
+    private StressPart _cpuStats = StressPart.New(), _gpuStats = StressPart.New();
+    private List<StressFan> _fans = new();
+    private readonly List<double?[]> _history = new();   // [seconds, CPU °C, GPU °C]
     private string _adapter = "";
     private string? _message;
     private volatile string? _profileId;
@@ -44,7 +77,9 @@ public sealed class StressTest : IDisposable
         {
             lock (_lock)
                 return new StressStatus(Running, _cpu, _gpu, (int)_clock.Elapsed.TotalSeconds, _duration,
-                    _cpuTemp, _gpuTemp, _cpuTempMax, _gpuTempMax, _cpuPowerMax, _gpuPowerMax,
+                    _cpuStats.Copy(), _gpuStats.Copy(), _fans,
+                    // At most ~240 points: enough for the chart, light to send every second.
+                    _history.Where((_, i) => i % (_history.Count / 240 + 1) == 0).ToList(),
                     Environment.ProcessorCount, _cpuErrors, _adapter, _message,
                     _profileName, _autoStop, _failsafeHit);
         }
@@ -65,8 +100,11 @@ public sealed class StressTest : IDisposable
             _cpu = cpu; _gpu = gpu;
             _duration = Math.Clamp(minutes, 1, 60) * 60;
             _cpuErrors = _missingTemp = 0;
-            _cpuTemp = cpuTemp; _gpuTemp = gpuTemp;
-            _cpuTempMax = _gpuTempMax = _cpuPowerMax = _gpuPowerMax = 0;
+            _cpuStats = StressPart.New(); _gpuStats = StressPart.New();
+            _fans = new(); _history.Clear();
+            // Starting temperatures: read before the load begins.
+            _cpuStats.Temp.Add(cpuTemp); _gpuStats.Temp.Add(gpuTemp);
+            _history.Add(new[] { 0, cpuTemp, gpuTemp });
             _adapter = ""; _message = null;
             _profileId = profile?.Id; _profileName = profile?.Name;
             _autoStop = autoStop; _failsafeHit = false;
@@ -98,7 +136,7 @@ public sealed class StressTest : IDisposable
             _cts!.Cancel();
             _clock.Stop();
             _message = reason;
-            Log.Write($"Stress test fermato: {reason} (max CPU {_cpuTempMax:0}°, GPU {_gpuTempMax:0}°, errori CPU {_cpuErrors})");
+            Log.Write($"Stress test fermato: {reason} (max CPU {_cpuStats.Temp.Max:0}°, GPU {_gpuStats.Temp.Max:0}°, errori CPU {_cpuErrors})");
         }
     }
 
@@ -109,11 +147,14 @@ public sealed class StressTest : IDisposable
         lock (_lock)
         {
             if (!Running) return;
-            _cpuTemp = s.CpuTemp; _gpuTemp = s.GpuTemp;
-            _cpuTempMax = Math.Max(_cpuTempMax, s.CpuTemp ?? 0);
-            _gpuTempMax = Math.Max(_gpuTempMax, s.GpuTemp ?? 0);
-            _cpuPowerMax = Math.Max(_cpuPowerMax, s.CpuPower ?? 0);
-            _gpuPowerMax = Math.Max(_gpuPowerMax, s.GpuPower ?? 0);
+            _cpuStats.Temp.Add(s.CpuTemp); _gpuStats.Temp.Add(s.GpuTemp);
+            _cpuStats.Power.Add(s.CpuPower); _gpuStats.Power.Add(s.GpuPower);
+            _cpuStats.Load.Add(s.CpuLoad); _gpuStats.Load.Add(s.GpuLoad);
+            _cpuStats.Clock.Add(s.Extra?.CpuClock); _gpuStats.Clock.Add(s.Extra?.GpuClock);
+            _gpuStats.Hotspot.Add(s.GpuHotspot);
+            _fans = s.Fans.Where(f => !f.Hidden && (f.Rpm > 0 || f.Percent > 0))
+                .Select(f => new StressFan(f.Name, f.Percent, f.Rpm)).ToList();
+            _history.Add(new[] { Math.Round(_clock.Elapsed.TotalSeconds), s.CpuTemp, s.GpuTemp });
             _missingTemp = (_cpu && s.CpuTemp is not > 0) || (_gpu && s.GpuTemp is not > 0) ? _missingTemp + 1 : 0;
 
             _failsafeHit |= s.Failsafe;
@@ -152,24 +193,31 @@ public sealed class StressTest : IDisposable
 
     // ---------- GPU ----------
 
-    private const string Shader = """
-        cbuffer P : register(b0) { uint Iterations; uint3 pad; };
-        RWStructuredBuffer<float4> Data : register(u0);
-        [numthreads(64, 1, 1)]
-        void main(uint3 id : SV_DispatchThreadID)
+    // A graphics load draws far more power than a compute one (measured on an RTX 5070 Ti, 300 W limit:
+    // ~290 W against ~205 W): full-screen passes with heavy maths, texture reads and blending.
+    private const string VertexCode = """
+        float4 main(uint i : SV_VertexID) : SV_Position
         {
-            float4 v = float4(id.x * 1e-6, 0.3, 0.7, 1.1);
-            [loop] for (uint i = 0; i < Iterations; i++)
-            {
-                v = mad(v, 0.9999, v.yzwx * 0.0001);
-                v = mad(v.wxyz, 1.0001, -v * 0.0001);
-                v = frac(v) + 0.5;
-            }
-            Data[id.x] = v;
+            return float4(float2((i << 1) & 2, i & 2) * float2(2, -2) + float2(-1, 1), 0, 1);
         }
         """;
 
-    private const int Groups = 4096, Elements = Groups * 64;
+    private const string PixelCode = """
+        Texture2D<float4> Source : register(t0);
+        SamplerState Wrap : register(s0);
+        float4 main(float4 p : SV_Position) : SV_Target
+        {
+            float4 a = p * 1e-4, b = a + 0.1, c = a + 0.2, d = a + 0.3;
+            [unroll] for (uint i = 0; i < 64; i++)
+            {
+                if ((i & 7) == 0) a += Source.SampleLevel(Wrap, frac(b.xy + p.xy * 0.013), 0) * 0.01;
+                a = mad(a, b, c) * 0.5; b = mad(b, c, d) * 0.5; c = mad(c, d, a) + 0.1; d = mad(d, a, b) + 0.1;
+            }
+            return frac(a + b + c + d) * 0.1;
+        }
+        """;
+
+    private const int Target = 2048, Source = 4096, InFlight = 3;
 
     private void GpuLoad(CancellationToken token)
     {
@@ -194,34 +242,54 @@ public sealed class StressTest : IDisposable
             using var device = dev!;
             using var ctx = device.ImmediateContext;
 
-            var code = Compiler.Compile(Shader, "main", "stress.hlsl", "cs_5_0");
-            using var shader = device.CreateComputeShader(code.Span);
-            using var data = device.CreateBuffer(new BufferDescription(Elements * 16, BindFlags.UnorderedAccess,
-                ResourceUsage.Default, CpuAccessFlags.None, ResourceOptionFlags.BufferStructured, 16));
-            using var uav = device.CreateUnorderedAccessView(data);
-            using var constants = device.CreateBuffer(new BufferDescription(16, BindFlags.ConstantBuffer));
-            // A tiny readback after each batch makes the CPU wait for the GPU, so work never piles up.
-            using var probe = device.CreateBuffer(new BufferDescription(16, BindFlags.None, ResourceUsage.Staging, CpuAccessFlags.Read));
+            using var vertex = device.CreateVertexShader(Compiler.Compile(VertexCode, "main", "stress.hlsl", "vs_5_0").Span);
+            using var pixel = device.CreatePixelShader(Compiler.Compile(PixelCode, "main", "stress.hlsl", "ps_5_0").Span);
+            // Everything stays off screen: nothing is shown in a window.
+            using var target = device.CreateTexture2D(new Texture2DDescription(Format.R16G16B16A16_Float, Target, Target, 1, 1, BindFlags.RenderTarget));
+            using var targetView = device.CreateRenderTargetView(target);
+            using var source = device.CreateTexture2D(new Texture2DDescription(Format.R8G8B8A8_UNorm, Source, Source, 1, 1, BindFlags.ShaderResource));
+            using var sourceView = device.CreateShaderResourceView(source);
+            using var sampler = device.CreateSamplerState(SamplerDescription.LinearWrap);
+            using var blend = device.CreateBlendState(BlendDescription.Additive);
+            var done = new ID3D11Query[InFlight];
+            for (var i = 0; i < InFlight; i++) done[i] = device.CreateQuery(new QueryDescription(QueryType.Event));
 
-            ctx.CSSetShader(shader);
-            ctx.CSSetUnorderedAccessView(0, uav);
-            ctx.CSSetConstantBuffer(0, constants);
+            ctx.IASetPrimitiveTopology(PrimitiveTopology.TriangleList);
+            ctx.VSSetShader(vertex);
+            ctx.PSSetShader(pixel);
+            ctx.PSSetShaderResource(0, sourceView);
+            ctx.PSSetSampler(0, sampler);
+            ctx.OMSetRenderTargets(targetView);
+            ctx.OMSetBlendState(blend);
+            ctx.RSSetViewport(0, 0, Target, Target);
 
-            uint iterations = 64;
-            var watch = new Stopwatch();
-            while (!token.IsCancellationRequested)
+            try
             {
-                var p = new[] { iterations, 0u, 0u, 0u };
-                ctx.UpdateSubresource(p, constants);
-                watch.Restart();
-                ctx.Dispatch(Groups, 1, 1);
-                ctx.CopySubresourceRegion(probe, 0, 0, 0, 0, data, 0, new Vortice.Mathematics.Box(0, 0, 0, 16, 1, 1));
-                ctx.Map(probe, 0, MapMode.Read);
-                ctx.Unmap(probe, 0);
-                device.DeviceRemovedReason.CheckError();
-                // Aim for ~15 ms per batch: full load, far from the driver's 2 s timeout.
-                var ms = Math.Max(0.2, watch.Elapsed.TotalMilliseconds);
-                iterations = (uint)Math.Clamp(iterations * Math.Clamp(15 / ms, 0.5, 1.5), 16, 200_000);
+                double passes = 1;
+                long batch = 0;
+                var watch = Stopwatch.StartNew();
+                while (!token.IsCancellationRequested)
+                {
+                    for (var i = 0; i < (int)passes; i++) ctx.Draw(3, 0);
+                    ctx.End(done[batch % InFlight]);
+                    ctx.Flush();
+                    // A few batches stay queued so the GPU never waits; the CPU waits for the oldest one.
+                    if (++batch < InFlight) continue;
+                    while (!ctx.IsDataAvailable(done[batch % InFlight]) && !token.IsCancellationRequested)
+                    {
+                        device.DeviceRemovedReason.CheckError();
+                        Thread.Sleep(1);
+                    }
+                    device.DeviceRemovedReason.CheckError();
+                    // Aim for ~15 ms per batch: full load, far from the driver's 2 s timeout.
+                    var ms = Math.Max(0.2, watch.Elapsed.TotalMilliseconds);
+                    watch.Restart();
+                    passes = Math.Clamp(passes * Math.Clamp(15 / ms, 0.8, 1.2), 1, 5000);
+                }
+            }
+            finally
+            {
+                foreach (var q in done) q.Dispose();
             }
         }
         catch (Exception ex)

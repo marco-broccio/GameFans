@@ -1,4 +1,8 @@
 ## Novità
 
-- **Stress test di un profilo specifico**: scegli il profilo ventole da provare, applicato solo per la durata del test
-- **Stop a temperatura opzionale**: puoi disattivare l'arresto alle soglie critiche. La protezione termica resta attiva: sopra le soglie le ventole vanno al 100%
+- **Stress test, più informazioni**: grafico delle temperature, valori attuali, medi e massimi, salita, margine dalla soglia, potenza, frequenza, carico, hotspot e ventole
+- **Consumi stimati dei dischi** basati sui valori dichiarati dal produttore per alcuni modelli riconosciuti; l'app spiega meglio che le stime non sono misure
+
+## Correzioni
+
+- **Stress test della GPU molto più intenso**: su una RTX 5070 Ti si passa da circa 205 a circa 280 W. La scheda scalda di più

@@ -17,6 +17,14 @@ public sealed class PowerEstimator
     private double _sessionWh;
     private DateTime _last = DateTime.UtcNow;
 
+    /// <summary>Idle and active watts published by the makers for specific drive models.</summary>
+    private static readonly (string model, double idle, double active)[] KnownDrives =
+    {
+        ("WD10EZEX", 6.1, 6.8),
+        ("ST1000DM010", 4.6, 5.3),
+        ("970 EVO Plus 500GB", 0.03, 5.8),
+    };
+
     private static (int, string) DetectRam()
     {
         try
@@ -58,18 +66,24 @@ public sealed class PowerEstimator
         items.Add(new PowerItem("ram", "Memoria", ram, false, $"{_ram.count} × {_ram.type}"));
 
         double storage = 0;
-        var nvme = 0; var ssd = 0; var hdd = 0;
+        var nvme = 0; var ssd = 0; var hdd = 0; var known = 0;
         foreach (var d in hw.Storages)
         {
             var id = d.Identifier.ToString();
             var activity = (d.Sensors.FirstOrDefault(s => s.SensorType == SensorType.Load && s.Name.Contains("Activity"))?.Value ?? 0) / 100.0;
-            if (id.Contains("nvme")) { nvme++; storage += 2.5 + 4.5 * activity; }
-            else if (id.Contains("ssd")) { ssd++; storage += 1.0 + 2.0 * activity; }
-            else { hdd++; storage += 4.5 + 2.5 * activity; }
+            // Generic figures for models not in the table.
+            double idle, active;
+            if (id.Contains("nvme")) { nvme++; (idle, active) = (0.5, 5.5); }
+            else if (id.Contains("ssd")) { ssd++; (idle, active) = (0.3, 2.5); }
+            else { hdd++; (idle, active) = (4.5, 6.0); }
+            var model = KnownDrives.FirstOrDefault(k => d.Name.Contains(k.model, StringComparison.OrdinalIgnoreCase));
+            if (model.model != null) { known++; (idle, active) = (model.idle, model.active); }
+            storage += idle + (active - idle) * Math.Clamp(activity, 0, 1);
         }
         if (nvme + ssd + hdd > 0)
             items.Add(new PowerItem("storage", "Archiviazione", storage, false,
-                string.Join(" · ", new[] { nvme > 0 ? $"{nvme} NVMe" : null, ssd > 0 ? $"{ssd} SSD" : null, hdd > 0 ? $"{hdd} HDD" : null }.Where(x => x != null))));
+                string.Join(" · ", new[] { nvme > 0 ? $"{nvme} NVMe" : null, ssd > 0 ? $"{ssd} SSD" : null, hdd > 0 ? $"{hdd} HDD" : null }.Where(x => x != null))
+                    + (known > 0 ? $" · {known} su {nvme + ssd + hdd} da scheda tecnica" : "")));
 
         // Case/CPU fans: GPU fans are already inside the GPU board power.
         double fans = 0; var spinning = 0;
