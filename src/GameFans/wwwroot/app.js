@@ -72,6 +72,7 @@ function onMessage(m) {
       (S.stutters ??= []).unshift(m.data);
       renderStutterSummary();
       break;
+    case 'screens': S.screens = m.data; if (S.page === 'oled') renderOled(); break;
     case 'overlayPreview': S.ovImage = m.data; if (S.page === 'overlay') updateOverlayPreview(); break;
     case 'fps': S.fps = m.data; if (S.page === 'overlay') updateOverlayPreview(); break;
     case 'reply': { const r = pending.get(m.id); if (r) { pending.delete(m.id); r(m.data); } break; }
@@ -87,13 +88,15 @@ $('#nav').addEventListener('click', e => {
 function go(page) {
   // The host only renders the overlay preview while its page is open.
   if ((page === 'overlay') !== (S.page === 'overlay')) api.send('overlayPage', { open: page === 'overlay' });
+  // Monitors may have been plugged or unplugged since the last visit.
+  if (page === 'oled') api.send('oledPage');
   S.page = page;
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.page === page));
   $$('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + page));
   render(page);
 }
 function render(page = S.page) {
-  ({ dashboard: renderDashboard, fans: renderFans, profiles: renderProfiles, games: renderGames, rgb: renderRgb, overlay: renderOverlay, stress: renderStress, settings: renderSettings })[page]?.();
+  ({ dashboard: renderDashboard, fans: renderFans, profiles: renderProfiles, games: renderGames, rgb: renderRgb, overlay: renderOverlay, oled: renderOled, stress: renderStress, settings: renderSettings })[page]?.();
 }
 
 /* ================= spinning fans ================= */
@@ -1384,6 +1387,44 @@ function stressChart(t) {
     + `<svg viewBox="0 0 600 120" preserveAspectRatio="none">${line(1, '#00e5ff')}${line(2, '#ff2e88')}</svg></div>`;
 }
 
+/* ================= OLED protection ================= */
+function sendOled(opts) {
+  Object.assign(S.settings.oled, opts);
+  api.send('setOled', { options: opts });
+}
+
+function renderOled() {
+  const el = $('#page-oled'), s = S.settings;
+  if (!s) { el.innerHTML = '<div class="spinner"></div>'; return; }
+  const o = s.oled;
+  const num = (k, label, sub, unit, min, max) => `<div class="set-row"><div>${label}<small>${sub}</small></div><div class="row"><input type="number" min="${min}" max="${max}" data-oled="${k}" value="${o[k]}"> <span class="fan-sub">${unit}</span></div></div>`;
+  el.innerHTML = `
+    <div class="head"><div><h1>Protezione OLED</h1><p class="subtitle">Quando ti allontani oscura lo schermo, poi lo rende nero (su un OLED i pixel neri sono spenti) e infine mette il monitor in standby. Per tornare muovi il mouse, premi un tasto o usa il controller.</p></div>
+      <label class="switch" style="transform:scale(1.25)"><input type="checkbox" id="oledOn" ${o.enabled ? 'checked' : ''}><span></span></label></div>
+    <div class="set-grid">
+      <div class="glass card reveal">
+        <h3>Quando sei via</h3>
+        ${num('dimAfterMin', 'Oscura dopo', 'Minuti senza usare mouse, tastiera o controller', 'min', 1, 60)}
+        ${num('dimPercent', 'Quanto oscurare', 'Intensità del primo passaggio', '%', 20, 90)}
+        ${num('blackAfterMin', 'Schermo nero dopo', 'Nasconde anche il puntatore', 'min', 1, 120)}
+        ${num('offAfterMin', 'Standby dopo', 'Spegne tutti i monitor, che così fanno la loro pulizia dei pixel; se qualche dispositivo li riaccende, resta lo schermo nero · 0 = mai', 'min', 0, 240)}
+        <div class="set-row"><div>Mai durante i giochi<small>Con un gioco aperto lo schermo non viene toccato, nemmeno se ti allontani</small></div><label class="switch"><input type="checkbox" id="oledNever" ${o.neverInGame ? 'checked' : ''}><span></span></label></div>
+        ${o.neverInGame ? '' : num('inGameAfterMin', 'Durante un gioco, aspetta almeno', 'Per menu e filmati: anche gli altri tempi si allungano', 'min', 1, 120)}
+      </div>
+      <div class="glass card reveal" style="animation-delay:.05s">
+        <h3>Monitor da proteggere</h3>
+        ${(S.screens ?? []).map(m => `<div class="set-row"><div>${esc(m.name)}<small>${esc(m.size)}</small></div><label class="switch"><input type="checkbox" data-screen="${esc(m.id)}" ${o.excludedScreens.includes(m.id) ? '' : 'checked'}><span></span></label></div>`).join('')}
+        <div class="set-row"><div>Mi allontano<small>Premi <b>Win+L</b>: dopo circa 15 secondi i monitor vanno in standby e la luminosità va a zero (se il monitor lo permette), anche con un gioco aperto. Allo sblocco torna com'era</small></div><button class="btn small" id="oledNow">Schermo nero ora</button></div>
+        <p class="fan-sub" style="margin:12px 0 0">Mentre guardi un video non interviene. Collega i tuoi giochi nella pagina Giochi perché vengano riconosciuti. Nei giochi a schermo intero esclusivo funziona solo lo standby. La protezione riduce il rischio di burn-in, ma non ripara quello già presente.</p>
+      </div>
+    </div>`;
+  $('#oledOn').addEventListener('change', e => sendOled({ enabled: e.target.checked }));
+  $('#oledNever').addEventListener('change', e => { sendOled({ neverInGame: e.target.checked }); renderOled(); });
+  $$('[data-oled]', el).forEach(c => c.addEventListener('change', () => sendOled({ [c.dataset.oled]: Math.round(+c.value) })));
+  $$('[data-screen]', el).forEach(c => c.addEventListener('change', () => sendOled({ excludedScreens: $$('[data-screen]', el).filter(x => !x.checked).map(x => x.dataset.screen) })));
+  $('#oledNow').addEventListener('click', () => api.send('oledNow'));
+}
+
 /* ================= settings ================= */
 function renderSettings() {
   const el = $('#page-settings'), s = S.settings;
@@ -1521,6 +1562,7 @@ const Mock = {
         { id: 'argb2', mode: 'comet', color: '#FF2E88', color2: '#8B5CFF', brightness: 90, speed: 6, ledCount: 24, tempSource: 'cpu' },
         { id: 'ledc', mode: 'breathing', color: '#00E5FF', color2: '#FF2E88', brightness: 80, speed: 4, ledCount: 1, tempSource: 'cpu' }] },
       overlay: { enabled: true, onlyInGame: false, fpsOnly: false, showGpuTemp: true, showGpuLoad: false, showCpuTemp: true, showCpuLoad: false, showFps: true, showFpsMin: true, locked: false, x: 24, y: 24, width: 300, height: 46, depth: 60, opacity: 90 },
+      oled: { enabled: false, dimAfterMin: 2, blackAfterMin: 5, offAfterMin: 15, neverInGame: true, inGameAfterMin: 5, dimPercent: 60, excludedScreens: [] },
       profiles: [
         { id: 'bios', name: 'BIOS', color: '#8a94a6', builtIn: true, groups: {}, fans: {} },
         { id: 'gaming', name: 'Gaming', color: '#ff2e88', builtIn: false, fans: {}, groups: { cpu: { mode: 'curve', fixed: 50, source: 'virtual/cpu', points: PRESETS['Bilanciata'].map(([t, p]) => ({ t, p })) }, case: { mode: 'curve', fixed: 50, source: 'virtual/max', points: PRESETS['Aggressiva'].map(([t, p]) => ({ t, p })) }, gpu: { mode: 'curve', fixed: 50, source: 'virtual/gpu', points: PRESETS['Bilanciata'].map(([t, p]) => ({ t, p })) } } },
@@ -1536,6 +1578,7 @@ const Mock = {
         { id: 'argb1', name: 'ARGB_V2_1 / ARGB_V2_3', addressable: true, maxLeds: 256 },
         { id: 'argb2', name: 'ARGB_V2_2', addressable: true, maxLeds: 256 },
         { id: 'ledc', name: 'LED_C (RGB 12V)', addressable: false, maxLeds: 1 }] } });
+      onMessage({ type: 'screens', data: [{ id: 'DISPLAY1', name: 'Monitor 1 (principale)', size: '2560 × 1440' }, { id: 'DISPLAY2', name: 'Monitor 2', size: '1920 × 1080' }] });
       this.push();
     }, 50);
     setInterval(() => this.tick(), 1000);
@@ -1594,6 +1637,7 @@ const Mock = {
       case 'setFan': if (m.label != null) s.fanLabels[m.id] = m.label; if (m.group) s.fanGroups[m.id] = m.group; if (m.hidden != null) { s.hiddenFans = s.hiddenFans.filter(x => x !== m.id); if (m.hidden) s.hiddenFans.push(m.id); } break;
       case 'setOptions': Object.assign(s, m.options); break;
       case 'setOverlay': Object.assign(s.overlay, m.options); delete s.overlay.resetPosition; break;
+      case 'setOled': Object.assign(s.oled, m.options); break;
       case 'setRgb': Object.assign(s.rgb, m.options); break;
       case 'setRgbZones': for (const z of m.zones) { const i = s.rgb.zones.findIndex(x => x.id === z.id); i >= 0 ? s.rgb.zones[i] = clone(z) : s.rgb.zones.push(clone(z)); } break;
       case 'scanSteam': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [{ appId: '2399420', name: 'Le Mans Ultimate', exes: [{ exe: 'Le Mans Ultimate.exe', path: 'C:\\x', size: 9e7 }], icon: null }] }), 600); return;

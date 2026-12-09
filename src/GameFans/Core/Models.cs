@@ -80,6 +80,7 @@ public sealed class AppSettings
     public bool StutterLog { get; set; } = true;
     public OverlaySettings Overlay { get; set; } = new();
     public RgbSettings Rgb { get; set; } = new();
+    public OledSettings Oled { get; set; } = new();
 
     public static AppSettings CreateDefault()
     {
@@ -139,6 +140,24 @@ public sealed class RgbSettings
     public bool Enabled { get; set; }
     public bool Sync { get; set; } = true;
     public List<RgbZoneSettings> Zones { get; set; } = new();
+}
+
+/// <summary>Burn-in protection for OLED screens while the user is away. Delays are in minutes without input.</summary>
+public sealed class OledSettings
+{
+    public bool Enabled { get; set; }
+    public int DimAfterMin { get; set; } = 2;
+    public int BlackAfterMin { get; set; } = 5;
+    /// <summary>Monitor standby. 0 = never.</summary>
+    public int OffAfterMin { get; set; } = 15;
+    /// <summary>While a game is running the screen is never touched.</summary>
+    public bool NeverInGame { get; set; } = true;
+    /// <summary>Only without <see cref="NeverInGame"/>: with a game in the foreground nothing happens before this.</summary>
+    public int InGameAfterMin { get; set; } = 5;
+    /// <summary>How dark the first stage is, 20–90 %.</summary>
+    public int DimPercent { get; set; } = 60;
+    /// <summary>Monitors left alone (Windows device names). New monitors are protected.</summary>
+    public List<string> ExcludedScreens { get; set; } = new();
 }
 
 public sealed class OverlaySettings

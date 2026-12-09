@@ -7,7 +7,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 namespace GameFans;
 
-public sealed class MainForm : Form
+public sealed partial class MainForm : Form
 {
     private readonly WebView2 _web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(10, 12, 20) };
     private readonly NotifyIcon _tray = new();
@@ -104,6 +104,10 @@ public sealed class MainForm : Form
         _overlayTimer.Tick += (_, _) => OverlayTick();
         _graphTimer.Tick += (_, _) => GraphTick();
         _overlayTimer.Start();
+        _oledTimer.Tick += (_, _) => OledTick();
+        _oledTimer.Start();
+        Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
+        QueueBrightness(MonitorBrightness.Restore);   // left low if the app was closed while locked
 
         if (justUpdated && _store.Current.Notifications)
         {
@@ -179,7 +183,8 @@ public sealed class MainForm : Form
     private bool OverlayWanted()
     {
         var o = _store.Current.Overlay;
-        return o.Enabled && (!o.OnlyInGame || _lastActive?.Reason == "game" || AutoGameDetected);
+        // A static HUD is exactly what burns in: hide it while the screen is being protected.
+        return o.Enabled && _oled.Stage == OledStage.Active && (!o.OnlyInGame || _lastActive?.Reason == "game" || AutoGameDetected);
     }
 
     // A game not linked in the Games page still counts when it draws fullscreen in the foreground,
@@ -328,6 +333,7 @@ public sealed class MainForm : Form
     {
         if (m.Msg == 0x0312 && m.WParam.ToInt32() == HotkeyOverlay)   // WM_HOTKEY: Ctrl+Shift+F
             Mutate(s => s.Overlay.Enabled = !s.Overlay.Enabled);
+        if (m.Msg == 0x00FF) _oled.NoteInput();   // WM_INPUT: mouse or keyboard used
         base.WndProc(ref m);
     }
 
@@ -374,6 +380,8 @@ public sealed class MainForm : Form
     {
         base.OnHandleCreated(e);
         DarkTitleBar();
+        if (!OledGuard.ListenForInput(Handle))
+            Log.Write("Protezione OLED: impossibile ascoltare mouse e tastiera");
         // Ctrl+Shift+F toggles the overlay, also while in game.
         if (!RegisterHotKey(Handle, HotkeyOverlay, 0x0002 | 0x0004 | 0x4000, (uint)Keys.F))
             Log.Write("Scorciatoia Ctrl+Shift+F già in uso da un altro programma");
@@ -468,6 +476,7 @@ public sealed class MainForm : Form
                     Send("app", new { version = _updater.CurrentVersion, repo = Updater.RepoUrl, admin = Elevation.IsAdmin(), driver = Driver.PawnIoInstalled(), dataDir = SettingsStore.Dir, writeError = SettingsStore.WriteError });
                     Send("update", _updater.Status);
                     Send("rgb", _rgb.Status);
+                    SendScreens();
                     _engine.Post(SendSettings);
                     break;
 
@@ -618,6 +627,20 @@ public sealed class MainForm : Form
                             }
                         }
                     });
+                    break;
+
+                case "setOled":
+                    // Cloned: the change runs later, after the message document is gone.
+                    SetOled(P("options").Clone());
+                    break;
+
+                case "oledPage":
+                    SendScreens();
+                    break;
+
+                case "oledNow":
+                    _oled.ForceBlack();
+                    OledTick();
                     break;
 
                 case "setRgb":
@@ -832,6 +855,10 @@ public sealed class MainForm : Form
         _tray.Visible = false;
         _overlayTimer.Stop();
         _graphTimer.Stop();
+        _oledTimer.Stop();
+        Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
+        RemoveCovers();
+        RestoreBrightnessNow();
         _stress.Dispose();
         try { UnregisterHotKey(Handle, HotkeyOverlay); } catch { }
         _overlay?.Close();
@@ -861,6 +888,7 @@ public sealed class MainForm : Form
             _autoApplyTimer.Dispose();
             _overlayTimer.Dispose();
             _graphTimer.Dispose();
+            _oledTimer.Dispose();
             _overlay?.Dispose();
         }
         base.Dispose(disposing);
