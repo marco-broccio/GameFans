@@ -1,5 +1,7 @@
 ## Novità
 
+- **Win+L sempre con la riduzione**: bloccando Windows la protezione OLED abbassa lo schermo anche mentre un gioco è attivo, anche con controller o volante collegati
+
 - **Niente più lampeggi**: cambiando un valore (impostazioni, ventole, giochi, OLED, luminosità, RGB, profili) la pagina non si ricarica più
 
 - **Luminosità automatica** (nuova pagina, da attivare): i monitor diventano più tenui la sera, con un passaggio graduale e valori diversi per ogni schermo

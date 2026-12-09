@@ -51,9 +51,11 @@ public sealed class OledGuard
         if (controller) _controllerAt = now;
         var inputIdle = Min(now - _inputAt, now - _controllerAt);
 
-        // Locking means leaving: it wins over videos and games.
+        // Locking means leaving: it wins over videos, games and controllers. Only the time since the lock counts:
+        // a wheel or pad that keeps reporting (a game running) must not keep the screen on, and the lock screen's
+        // keyboard and mouse are not visible to us anyway.
         if (_lockedAt is { } locked && cfg.Enabled)
-            return Set(Min(inputIdle, now - locked) >= LockedDelay ? OledStage.Off : OledStage.Active, controller);
+            return Set(now - locked >= LockedDelay ? OledStage.Off : OledStage.Active, controller);
 
         if (_forcedAt is { } at)
         {
