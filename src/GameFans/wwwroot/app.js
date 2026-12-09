@@ -165,15 +165,25 @@ function onState(st) {
   $('#mbName').textContent = st.motherboard || '—';
 
   const fansChanged = !prev || prev.fans.map(f => f.id + f.name + f.hidden + f.group).join() !== st.fans.map(f => f.id + f.name + f.hidden + f.group).join();
+  // The Fans page only needs a redraw when its list of channels changes: names, groups and visibility are already shown by its own controls.
+  const fanIdsChanged = !prev || prev.fans.map(f => f.id).join() !== st.fans.map(f => f.id).join();
   const activeChanged = !prev || prev.active.profileId !== st.active.profileId || prev.active.gameExe !== st.active.gameExe || prev.active.reason !== st.active.reason
     || prev.conflictGcc !== st.conflictGcc || prev.error !== st.error || prev.cpuSensorsOk !== st.cpuSensorsOk;
   if (S.page === 'dashboard' && (fansChanged || activeChanged || !$('#page-dashboard').childElementCount)) renderDashboard();
-  else if (S.page === 'fans' && fansChanged) renderFans();
+  else if (S.page === 'fans' && fanIdsChanged) renderFans();
   else if (S.page === 'games' && prev && prev.runningGames.join() !== st.runningGames.join()) renderGames();
   liveUpdate();
 }
 
+/* Sends a change to the settings and applies it locally at once, so the host's echo matches what the page shows. */
+function sendOptions(options) {
+  Object.assign(S.settings, options);
+  api.send('setOptions', { options });
+}
+
 function onSettings(data) {
+  // The host echoes every change. If the echo matches what we already have, the page is already right: a redraw would only flash.
+  if (S.settings && JSON.stringify(S.settings) === JSON.stringify(data.settings) && JSON.stringify(S.icons) === JSON.stringify(data.icons || {})) return;
   S.settings = data.settings;
   S.icons = data.icons || {};
   if (!S.selProfile || !profileById(S.selProfile)) S.selProfile = S.settings.profiles[1]?.id ?? 'bios';
@@ -433,6 +443,15 @@ function drawChart() {
 addEventListener('resize', () => S.page === 'dashboard' && drawChart());
 
 /* ================= fans page ================= */
+/* Applies a fan change locally at once (same rules as the host), then sends it: the echo then matches and nothing is redrawn. */
+function sendFan(id, change) {
+  const s = S.settings;
+  if ('label' in change) { if (change.label) s.fanLabels[id] = change.label; else delete s.fanLabels[id]; }
+  if ('group' in change) s.fanGroups[id] = change.group;
+  if ('hidden' in change) { s.hiddenFans = s.hiddenFans.filter(x => x !== id); if (change.hidden) s.hiddenFans.push(id); }
+  api.send('setFan', { id, ...change });
+}
+
 function renderFans() {
   const el = $('#page-fans'), st = S.state;
   if (!st) { el.innerHTML = '<div class="spinner"></div>'; return; }
@@ -453,9 +472,12 @@ function renderFans() {
         <label class="switch" title="Mostra nella dashboard"><input type="checkbox" data-hide="${esc(f.id)}" ${f.hidden ? '' : 'checked'}><span></span></label>
       </div>`).join('')}
     </div>`;
-  $$('[data-label]', el).forEach(i => i.addEventListener('change', () => api.send('setFan', { id: i.dataset.label, label: i.value })));
-  $$('[data-group]', el).forEach(s => s.addEventListener('change', () => api.send('setFan', { id: s.dataset.group, group: s.value })));
-  $$('[data-hide]', el).forEach(c => c.addEventListener('change', () => api.send('setFan', { id: c.dataset.hide, hidden: !c.checked })));
+  $$('[data-label]', el).forEach(i => i.addEventListener('change', () => sendFan(i.dataset.label, { label: i.value.trim() })));
+  $$('[data-group]', el).forEach(s => s.addEventListener('change', () => sendFan(s.dataset.group, { group: s.value })));
+  $$('[data-hide]', el).forEach(c => c.addEventListener('change', () => {
+    c.closest('.fan-row').classList.toggle('hiddenfan', !c.checked);
+    sendFan(c.dataset.hide, { hidden: !c.checked });
+  }));
   $$('[data-identify]', el).forEach(b => b.addEventListener('click', () => {
     api.send('identify', { id: b.dataset.identify });
     toast('Identificazione', 'Ventola al 100% per 6 secondi: ascolta quale accelera', '#ffb020', ICONS.bolt);
@@ -515,18 +537,29 @@ function defaultSource(key) {
 }
 function markDirty() { S.dirty = true; const b = $('#saveProfile'); if (b) b.disabled = false; }
 
+const modeName = r => !r ? 'BIOS' : ({ bios: 'BIOS', fixed: `Fissa ${fmt(r.fixed)}%`, curve: 'Curva' })[r.mode];
+function groupRpm(g) {
+  const r = (S.state?.fans ?? []).filter(f => f.controllable && f.group === g && f.hasTach && f.rpm != null).map(f => f.rpm);
+  return r.length ? ` · ${Math.round(r.reduce((a, b) => a + b, 0) / r.length)} RPM` : '';
+}
+/* The text under a target, e.g. "Curva" or "eredita": updated in place when the mode changes. */
+function targetSub(key) {
+  const d = S.draft, id = key.slice(2);
+  if (key.startsWith('g:')) return modeName(d.groups?.[id]) + groupRpm(id);
+  return d.fans?.[id] ? modeName(d.fans[id]) : 'eredita';
+}
+function updateTargetSub() {
+  const t = document.querySelector(`#editor [data-target="${CSS.escape(S.target)}"] .tsub`);
+  if (t) t.textContent = targetSub(S.target);
+}
+
 function renderEditor() {
   const ed = $('#editor'), d = S.draft;
   if (!ed || !d) return;
   const ro = d.builtIn;
   const isDefault = S.settings.defaultProfileId === d.id;
   const fans = S.state?.fans ?? [];
-  const groupRpm = g => {
-    const r = fans.filter(f => f.controllable && f.group === g && f.hasTach && f.rpm != null).map(f => f.rpm);
-    return r.length ? ` · ${Math.round(r.reduce((a, b) => a + b, 0) / r.length)} RPM` : '';
-  };
-  const tgt = (key, title, sub, ovr, fanId) => `<div class="target ${S.target === key ? 'on' : ''} ${ovr ? 'ovr' : ''}" data-target="${esc(key)}"><b>${esc(title)}</b><small>${esc(sub)}${fanId ? ` · <span class="num" data-rpm="${esc(fanId)}">—</span> RPM` : ''}</small></div>`;
-  const modeName = r => !r ? 'BIOS' : ({ bios: 'BIOS', fixed: `Fissa ${fmt(r.fixed)}%`, curve: 'Curva' })[r.mode];
+  const tgt = (key, title, sub, ovr, fanId) => `<div class="target ${S.target === key ? 'on' : ''} ${ovr ? 'ovr' : ''}" data-target="${esc(key)}"><b>${esc(title)}</b><small><span class="tsub">${esc(sub)}</span>${fanId ? ` · <span class="num" data-rpm="${esc(fanId)}">—</span> RPM` : ''}</small></div>`;
 
   ed.innerHTML = `
     <div class="editor-head">
@@ -553,8 +586,17 @@ function renderEditor() {
     </div>`;
 
   $('#pName')?.addEventListener('input', e => { d.name = e.target.value; markDirty(); });
-  $$('[data-color]', ed).forEach(c => c.addEventListener('click', () => { d.color = c.dataset.color; markDirty(); renderEditor(); }));
-  $$('[data-target]', ed).forEach(t => t.addEventListener('click', () => { S.target = t.dataset.target; renderEditor(); }));
+  $$('[data-color]', ed).forEach(c => c.addEventListener('click', () => {
+    d.color = c.dataset.color; markDirty();
+    $$('[data-color]', ed).forEach(x => x.classList.toggle('on', x === c));
+    for (const sw of [$('.editor-head > .sw', ed), $('#profileList .profile-item.sel .sw')])
+      if (sw) { sw.style.background = d.color; sw.style.boxShadow = `0 0 14px ${d.color}`; }
+  }));
+  $$('[data-target]', ed).forEach(t => t.addEventListener('click', () => {
+    S.target = t.dataset.target;
+    $$('[data-target]', ed).forEach(x => x.classList.toggle('on', x === t));
+    renderRule();
+  }));
   $('#setDefault')?.addEventListener('click', () => api.send('setDefaultProfile', { id: d.id }));
   $('#saveProfile')?.addEventListener('click', () => {
     api.send('saveProfile', { profile: d }); S.dirty = false;
@@ -612,7 +654,7 @@ function renderRule() {
     const m = b.dataset.modeSet;
     if (m === 'inherit') delete S.draft.fans[S.target.slice(2)];
     else currentRule(true).mode = m;
-    markDirty(); renderEditor();
+    markDirty(); updateTargetSub(); renderRule();
   }));
   // Always resolve the rule at event time: the draft can be replaced after a save.
   $('#fixedRange')?.addEventListener('input', e => { currentRule(true).fixed = +e.target.value; $('#fixedVal').textContent = e.target.value + '%'; markDirty(); });
@@ -741,7 +783,7 @@ function profileSelect(sel, attr) {
   return `<select ${attr}>${S.settings.profiles.map(p => `<option value="${esc(p.id)}" ${p.id === sel ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`;
 }
 function gameIcon(src) { return `<div class="game-icon">${src ? `<img src="${src}">` : ICONS.game}</div>`; }
-function saveGames(games) { api.send('saveGames', { games }); }
+function saveGames(games) { S.settings.games = games; api.send('saveGames', { games }); }
 
 function renderGames() {
   const el = $('#page-games'), s = S.settings;
@@ -969,14 +1011,41 @@ function rgbCard(z) {
 }
 
 function bindRgbCards(el) {
-  $$('.rgb-card', el).forEach(card => {
+  $$('.rgb-card', el).forEach(bindRgbCard);
+}
+
+/* Only the card of the zone that changed is rebuilt (its controls depend on the mode); the page stays as it is. */
+function refreshRgbCard(card) {
+  const zones = rgbZones();
+  const z = S.settings.rgb.sync
+    ? { id: zones[0].id, name: 'Tutte le zone', addressable: zones.some(x => x.addressable), all: zones }
+    : zones.find(x => x.id === card.dataset.rzone);
+  if (!z) return;
+  const tmp = document.createElement('div');
+  tmp.innerHTML = rgbCard(z);
+  const fresh = tmp.firstElementChild;
+  fresh.classList.remove('reveal'); // no entrance animation: that would look like a flash
+  card.replaceWith(fresh);
+  bindRgbCard(fresh);
+}
+
+/* Colour swatch: repaint the picker in place. */
+function paintSwatch(d, hex) {
+  const row = d.closest('.field');
+  row.querySelector('.color-pick').style.background = hex;
+  row.querySelector('input[type=color]').value = hex;
+  row.querySelectorAll('.sw-dot').forEach(x => x.classList.toggle('on', x === d));
+}
+
+function bindRgbCard(card) {
+  {
     const id = card.dataset.rzone;
-    $$('[data-rmode]', card).forEach(b => b.addEventListener('click', () => { rgbChange(id, 'mode', b.dataset.rmode); renderRgb(); }));
+    $$('[data-rmode]', card).forEach(b => b.addEventListener('click', () => { rgbChange(id, 'mode', b.dataset.rmode); refreshRgbCard(card); }));
     $$('[data-rcolor]', card).forEach(i => i.addEventListener('input', () => {
       i.parentElement.style.background = i.value;
       rgbChange(id, i.dataset.rcolor, i.value.toUpperCase());
     }));
-    $$('[data-rsw]', card).forEach(d => d.addEventListener('click', () => { rgbChange(id, d.dataset.rsw, d.dataset.hex); renderRgb(); }));
+    $$('[data-rsw]', card).forEach(d => d.addEventListener('click', () => { rgbChange(id, d.dataset.rsw, d.dataset.hex); paintSwatch(d, d.dataset.hex); }));
     $$('[data-rr]', card).forEach(r => r.addEventListener('input', () => {
       $(`[data-rv="${r.dataset.rr}"]`, card).textContent = r.value + r.dataset.unit;
       rgbChange(id, r.dataset.rr, +r.value);
@@ -988,7 +1057,7 @@ function bindRgbCards(el) {
       if (strip && strip.dataset.solid === '0') { strip.dataset.n = Math.min(60, +r.value); strip.innerHTML = ''; }
     }));
     $('[data-rtemp]', card)?.addEventListener('change', e => rgbChange(id, 'tempSource', e.target.value));
-  });
+  }
 }
 
 /* Preview: same math as the app's animated effects, plus an approximation of the controller effects. */
@@ -1545,8 +1614,8 @@ function renderSettings() {
         <div class="set-row"><div>Progetto<small>Open source su GitHub · sensori via LibreHardwareMonitor</small></div><button class="btn small" id="openRepo">GitHub</button></div>
       </div>
     </div>`;
-  $$('[data-opt]', el).forEach(c => c.addEventListener('change', () => api.send('setOptions', { options: { [c.dataset.opt]: c.checked } })));
-  $$('[data-num]', el).forEach(c => c.addEventListener('change', () => api.send('setOptions', { options: { [c.dataset.num]: +c.value } })));
+  $$('[data-opt]', el).forEach(c => c.addEventListener('change', () => sendOptions({ [c.dataset.opt]: c.checked })));
+  $$('[data-num]', el).forEach(c => c.addEventListener('change', () => sendOptions({ [c.dataset.num]: +c.value })));
   $('#openLogs').addEventListener('click', () => api.send('openLogs'));
   $('#openRepo').addEventListener('click', () => api.send('openUrl', { url: S.app?.repo ?? 'https://github.com/marco-broccio/GameFans' }));
   renderUpdate();
@@ -1581,7 +1650,7 @@ function renderUpdate() {
   $('#updApply')?.addEventListener('click', () => api.send('applyUpdate'));
   $('#updSac')?.addEventListener('click', showSacBlocked);
   $('#updCheck')?.addEventListener('click', () => api.send('checkUpdate'));
-  $('#autoUpd')?.addEventListener('change', e => api.send('setOptions', { options: { autoUpdate: e.target.checked } }));
+  $('#autoUpd')?.addEventListener('change', e => sendOptions({ autoUpdate: e.target.checked }));
 }
 
 /* ================= Smart App Control ================= */

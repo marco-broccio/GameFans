@@ -1,5 +1,7 @@
 ## Novità
 
+- **Niente più lampeggi**: cambiando un valore (impostazioni, ventole, giochi, OLED, luminosità, RGB, profili) la pagina non si ricarica più
+
 - **Luminosità automatica** (nuova pagina, da attivare): i monitor diventano più tenui la sera, con un passaggio graduale e valori diversi per ogni schermo
 - **Sensore di luce**: con un sensore USB Yocto-Light la luminosità segue la luce della stanza. La pagina controlla prima se i tuoi monitor sono compatibili
 
