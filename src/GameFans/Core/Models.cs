@@ -81,6 +81,7 @@ public sealed class AppSettings
     public OverlaySettings Overlay { get; set; } = new();
     public RgbSettings Rgb { get; set; } = new();
     public OledSettings Oled { get; set; } = new();
+    public BrightnessSettings Brightness { get; set; } = new();
 
     public static AppSettings CreateDefault()
     {
@@ -158,6 +159,32 @@ public sealed class OledSettings
     public int DimPercent { get; set; } = 60;
     /// <summary>Monitors left alone (Windows device names). New monitors are protected.</summary>
     public List<string> ExcludedScreens { get; set; } = new();
+}
+
+/// <summary>Monitor brightness that follows the time of day.</summary>
+public sealed class BrightnessSettings
+{
+    public bool Enabled { get; set; }
+    /// <summary>"HH:mm".</summary>
+    public string DayFrom { get; set; } = "08:00";
+    public string NightFrom { get; set; } = "20:00";
+    /// <summary>Minutes the change takes.</summary>
+    public int FadeMin { get; set; } = 30;
+    /// <summary>Follow a USB light sensor instead of the clock. Without the sensor the clock is used.</summary>
+    public bool UseSensor { get; set; }
+    /// <summary>Room light (lux) at or below which the night values apply.</summary>
+    public int DarkLux { get; set; } = 20;
+    /// <summary>Room light (lux) at or above which the day values apply.</summary>
+    public int BrightLux { get; set; } = 300;
+    /// <summary>Per monitor (Windows device name): every monitor has its own scale and taste.</summary>
+    public Dictionary<string, ScreenBrightness> Screens { get; set; } = new();
+}
+
+public sealed class ScreenBrightness
+{
+    /// <summary>0–100 % of what the monitor allows.</summary>
+    public int Day { get; set; } = 70;
+    public int Night { get; set; } = 40;
 }
 
 public sealed class OverlaySettings

@@ -40,6 +40,42 @@ public static class MonitorBrightness
         }
     }
 
+    /// <summary>Current brightness in percent of every monitor that answers over DDC/CI, by device name.</summary>
+    public static Dictionary<string, int> Read()
+    {
+        lock (Gate)
+        {
+            var saved = Load();
+            var result = new Dictionary<string, int>();
+            ForEachMonitor((screen, key, handle) =>
+            {
+                if (!GetVCPFeatureAndVCPFeatureReply(handle, Luminance, out _, out var current, out var max) || max == 0) return;
+                // While lowered for the lock screen, the real value is the saved one.
+                var value = saved.TryGetValue(key, out var original) ? original : current;
+                result.TryAdd(screen, (int)Math.Round(value * 100.0 / max));
+            });
+            return result;
+        }
+    }
+
+    /// <summary>False when the monitor doesn't answer, or is still lowered for the lock screen.</summary>
+    public static bool SetPercent(string screen, int percent)
+    {
+        lock (Gate)
+        {
+            var saved = Load();
+            var done = false;
+            ForEachMonitor((name, key, handle) =>
+            {
+                if (name != screen || saved.ContainsKey(key)) return;
+                if (!GetVCPFeatureAndVCPFeatureReply(handle, Luminance, out _, out var current, out var max) || max == 0) return;
+                var value = (uint)Math.Round(Math.Clamp(percent, 0, 100) * max / 100.0);
+                done = value == current || SetVCPFeature(handle, Luminance, value);
+            });
+            return done;
+        }
+    }
+
     /// <summary>Puts back every saved brightness. What fails stays saved and is retried next time.</summary>
     public static void Restore()
     {

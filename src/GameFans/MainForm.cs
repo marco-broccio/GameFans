@@ -108,6 +108,9 @@ public sealed partial class MainForm : Form
         _oledTimer.Start();
         Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
         QueueBrightness(MonitorBrightness.Restore);   // left low if the app was closed while locked
+        _scheduleTimer.Tick += (_, _) => ScheduleTick();
+        _scheduleTimer.Start();
+        ScheduleTick();
 
         if (justUpdated && _store.Current.Notifications)
         {
@@ -634,6 +637,20 @@ public sealed partial class MainForm : Form
                     SetOled(P("options").Clone());
                     break;
 
+                case "brightnessPage":
+                    LoadBrightness();
+                    break;
+
+                case "openSensorShop":
+                    // A fixed address: the page can't ask to open anything else.
+                    Process.Start(new ProcessStartInfo(SensorShopUrl) { UseShellExecute = true });
+                    break;
+
+                case "setBrightness":
+                    // Cloned: the change runs later, after the message document is gone.
+                    SetBrightness(P("options").Clone());
+                    break;
+
                 case "oledPage":
                     SendScreens();
                     break;
@@ -856,9 +873,11 @@ public sealed partial class MainForm : Form
         _overlayTimer.Stop();
         _graphTimer.Stop();
         _oledTimer.Stop();
+        _scheduleTimer.Stop();
         Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
         RemoveCovers();
         RestoreBrightnessNow();
+        LightSensor.Close();
         _stress.Dispose();
         try { UnregisterHotKey(Handle, HotkeyOverlay); } catch { }
         _overlay?.Close();
@@ -889,6 +908,7 @@ public sealed partial class MainForm : Form
             _overlayTimer.Dispose();
             _graphTimer.Dispose();
             _oledTimer.Dispose();
+            _scheduleTimer.Dispose();
             _overlay?.Dispose();
         }
         base.Dispose(disposing);

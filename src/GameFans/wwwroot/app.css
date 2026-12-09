@@ -144,11 +144,12 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1.4px; color: v
 .btn:disabled { opacity: .45; pointer-events: none; }
 .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 
-input[type=text], input[type=number], select {
+input[type=text], input[type=number], input[type=time], select {
   background: rgba(8, 10, 20, .6); border: 1px solid var(--line-2); border-radius: 10px; padding: 9px 12px; outline: none;
   transition: border-color .2s, box-shadow .2s; min-width: 0;
 }
-input[type=text]:focus, input[type=number]:focus, select:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(0, 229, 255, .15); }
+input[type=time] { color-scheme: dark; }
+input[type=text]:focus, input[type=number]:focus, input[type=time]:focus, select:focus { border-color: var(--cyan); box-shadow: 0 0 0 3px rgba(0, 229, 255, .15); }
 select option { background: #12152a; }
 
 .switch { position: relative; width: 44px; height: 24px; flex: none; cursor: pointer; }

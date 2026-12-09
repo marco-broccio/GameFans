@@ -73,6 +73,8 @@ function onMessage(m) {
       renderStutterSummary();
       break;
     case 'screens': S.screens = m.data; if (S.page === 'oled') renderOled(); break;
+    case 'brightness': S.monitors = m.data; if (S.page === 'brightness') renderBrightness(); break;
+    case 'lightSensor': S.sensor = m.data; if (S.page === 'brightness') updateSensorStatus(); break;
     case 'overlayPreview': S.ovImage = m.data; if (S.page === 'overlay') updateOverlayPreview(); break;
     case 'fps': S.fps = m.data; if (S.page === 'overlay') updateOverlayPreview(); break;
     case 'reply': { const r = pending.get(m.id); if (r) { pending.delete(m.id); r(m.data); } break; }
@@ -90,13 +92,14 @@ function go(page) {
   if ((page === 'overlay') !== (S.page === 'overlay')) api.send('overlayPage', { open: page === 'overlay' });
   // Monitors may have been plugged or unplugged since the last visit.
   if (page === 'oled') api.send('oledPage');
+  if (page === 'brightness') api.send('brightnessPage');
   S.page = page;
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.page === page));
   $$('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + page));
   render(page);
 }
 function render(page = S.page) {
-  ({ dashboard: renderDashboard, fans: renderFans, profiles: renderProfiles, games: renderGames, rgb: renderRgb, overlay: renderOverlay, oled: renderOled, stress: renderStress, settings: renderSettings })[page]?.();
+  ({ dashboard: renderDashboard, fans: renderFans, profiles: renderProfiles, games: renderGames, rgb: renderRgb, overlay: renderOverlay, oled: renderOled, brightness: renderBrightness, stress: renderStress, settings: renderSettings })[page]?.();
 }
 
 /* ================= spinning fans ================= */
@@ -1425,6 +1428,91 @@ function renderOled() {
   $('#oledNow').addEventListener('click', () => api.send('oledNow'));
 }
 
+/* ================= brightness by time of day ================= */
+function sendBrightness(opts) {
+  api.send('setBrightness', { options: opts });
+}
+
+function updateSensorStatus() {
+  const el = $('#brSensor'); if (!el) return;
+  const r = S.sensor;
+  el.innerHTML = !r ? 'Cerco il sensore…'
+    : r.connected ? `<b style="color:var(--green, #3ddc97)">Sensore collegato</b> · nella stanza ci sono <b class="num">${Math.round(r.lux)}</b> lux`
+    : r.error ? `Non riesco a leggere il sensore: ${esc(r.error)}`
+    : S.settings.brightness.useSensor ? 'Sensore non collegato: per ora regolo la luminosità in base all\'orario'
+    : 'Nessun sensore collegato';
+}
+
+/* Shown before suggesting to buy a sensor: it is useless if no monitor can be adjusted from the PC. */
+function sensorAdvice(monitors) {
+  const ok = monitors.filter(m => m.current != null).length;
+  const verdict = !ok ? 'Nessuno dei tuoi monitor permette di cambiare la luminosità dal PC: <b>non comprare il sensore</b>, non potrebbe regolare nulla. Prova prima ad attivare DDC/CI dal menu del monitor.'
+    : ok < monitors.length ? `Il sensore potrà regolare ${ok} monitor su ${monitors.length}.`
+    : ok === 1 ? 'Il tuo monitor è compatibile: il sensore potrà regolarlo.'
+    : 'Tutti i tuoi monitor sono compatibili: il sensore potrà regolarli.';
+  const rows = monitors.map(m => `<div class="set-row"><div>${esc(m.name)}<small>${esc(m.size)}</small></div>
+    <b style="color:${m.current != null ? 'var(--green, #3ddc97)' : 'var(--red)'}">${m.current != null ? '✓ Compatibile' : '✗ Non compatibile'}</b></div>`).join('');
+  return `<div class="set-row"><div>I tuoi monitor<small>${verdict}</small></div><button class="btn small" id="brRecheck">Controlla di nuovo</button></div>
+    ${rows}
+    ${ok ? '<div class="set-row"><div>Sensore consigliato: Yocto-Light-V4<small>USB, circa 31 €. Si collega e funziona, senza driver. Serve anche un cavo Micro-USB per dati (non di sola ricarica). Mettilo dove non riceve la luce dello schermo. Vanno bene anche gli altri modelli Yocto-Light.</small></div><button class="btn small" id="brShop">Dove comprarlo</button></div>' : ''}`;
+}
+
+function renderBrightness() {
+  const el = $('#page-brightness'), s = S.settings;
+  if (!s || !S.monitors) { el.innerHTML = '<div class="spinner"></div>'; return; }
+  const b = s.brightness;
+  const time = (k, label, sub) => `<div class="set-row"><div>${label}<small>${sub}</small></div><input type="time" data-bt="${k}" value="${esc(b[k])}"></div>`;
+  const slider = (id, k, label, value) => `<div class="ov-slider"><div class="row" style="justify-content:space-between"><span>${label}</span><b class="num" data-blv="${esc(id)}|${k}">${value}%</b></div>
+    <input type="range" min="0" max="100" value="${value}" data-bl="${esc(id)}" data-k="${k}"></div>`;
+  const monitor = m => {
+    const l = b.screens[m.id];
+    return `<h3 style="margin-top:14px">${esc(m.name)} <span class="fan-sub">${esc(m.size)}</span></h3>` +
+      (m.current == null ? '<p class="fan-sub">Questo monitor non permette di regolare la luminosità dal PC. Controlla che DDC/CI sia attivo nel suo menu.</p>'
+        : !l ? '<div class="spinner"></div>'
+        : slider(m.id, 'day', b.useSensor ? 'Con tanta luce' : 'Di giorno', l.day) + slider(m.id, 'night', b.useSensor ? 'Al buio' : 'Di sera', l.night));
+  };
+  el.innerHTML = `
+    <div class="head"><div><h1>Luminosità</h1><p class="subtitle">I monitor si regolano da soli in base all'ora, o alla luce della stanza se hai un sensore: più luminosi di giorno, più tenui la sera. Se la cambi a mano dal monitor, resta così fino al prossimo cambio.</p></div>
+      <label class="switch" style="transform:scale(1.25)"><input type="checkbox" id="brOn" ${b.enabled ? 'checked' : ''}><span></span></label></div>
+    <div class="glass card reveal" style="margin-bottom:18px">
+      <h3>Sensore di luce</h3>
+      <div class="set-row"><div>Segui la luce della stanza<small id="brSensor"></small></div><label class="switch"><input type="checkbox" id="brUseSensor" ${b.useSensor ? 'checked' : ''}><span></span></label></div>
+      ${b.useSensor ? `
+      <div class="set-row"><div>Stanza buia<small>Con questa luce o meno si usano i valori "Al buio"</small></div><div class="row"><input type="number" min="0" max="1000" data-lux="darkLux" value="${b.darkLux}"> <span class="fan-sub">lux</span></div></div>
+      <div class="set-row"><div>Stanza luminosa<small>Con questa luce o più si usano i valori "Con tanta luce"</small></div><div class="row"><input type="number" min="10" max="10000" data-lux="brightLux" value="${b.brightLux}"> <span class="fan-sub">lux</span></div></div>` : ''}
+      ${sensorAdvice(S.monitors)}
+    </div>
+    <div class="set-grid">
+      <div class="glass card reveal">
+        <h3>Orari</h3>
+        ${time('dayFrom', 'Il giorno inizia alle', 'Da qui valgono i valori di giorno')}
+        ${time('nightFrom', 'La sera inizia alle', 'Da qui valgono i valori di sera')}
+        <div class="set-row"><div>Passaggio graduale<small>Quanto dura il cambio · 0 = immediato</small></div><div class="row"><input type="number" min="0" max="180" id="brFade" value="${b.fadeMin}"> <span class="fan-sub">min</span></div></div>
+      </div>
+      <div class="glass card reveal" style="animation-delay:.05s">
+        ${S.monitors.map(monitor).join('')}
+        <p class="fan-sub" style="margin:12px 0 0">Con l'HDR attivo alcuni monitor ignorano questa regolazione.</p>
+      </div>
+    </div>`;
+  updateSensorStatus();
+  $('#brUseSensor').addEventListener('change', e => { b.useSensor = e.target.checked; sendBrightness({ useSensor: b.useSensor }); renderBrightness(); });
+  $$('[data-lux]', el).forEach(c => c.addEventListener('change', () => { b[c.dataset.lux] = Math.round(+c.value); sendBrightness({ [c.dataset.lux]: b[c.dataset.lux] }); }));
+  $('#brShop')?.addEventListener('click', () => api.send('openSensorShop'));
+  $('#brRecheck').addEventListener('click', () => { S.monitors = null; renderBrightness(); api.send('brightnessPage'); });
+  $('#brOn').addEventListener('change', e => { b.enabled = e.target.checked; sendBrightness({ enabled: b.enabled }); });
+  $$('[data-bt]', el).forEach(c => c.addEventListener('change', () => { if (c.value) { b[c.dataset.bt] = c.value; sendBrightness({ [c.dataset.bt]: c.value }); } }));
+  $('#brFade').addEventListener('change', e => { b.fadeMin = Math.round(+e.target.value); sendBrightness({ fadeMin: b.fadeMin }); });
+  $$('[data-bl]', el).forEach(r => {
+    r.addEventListener('input', () => { $(`[data-blv="${CSS.escape(r.dataset.bl + '|' + r.dataset.k)}"]`, el).textContent = r.value + '%'; });
+    // Sent when the slider is released: monitors are slow to change.
+    r.addEventListener('change', () => {
+      const l = b.screens[r.dataset.bl];
+      l[r.dataset.k] = +r.value;
+      sendBrightness({ screen: { id: r.dataset.bl, day: l.day, night: l.night } });
+    });
+  });
+}
+
 /* ================= settings ================= */
 function renderSettings() {
   const el = $('#page-settings'), s = S.settings;
@@ -1562,6 +1650,7 @@ const Mock = {
         { id: 'argb2', mode: 'comet', color: '#FF2E88', color2: '#8B5CFF', brightness: 90, speed: 6, ledCount: 24, tempSource: 'cpu' },
         { id: 'ledc', mode: 'breathing', color: '#00E5FF', color2: '#FF2E88', brightness: 80, speed: 4, ledCount: 1, tempSource: 'cpu' }] },
       overlay: { enabled: true, onlyInGame: false, fpsOnly: false, showGpuTemp: true, showGpuLoad: false, showCpuTemp: true, showCpuLoad: false, showFps: true, showFpsMin: true, locked: false, x: 24, y: 24, width: 300, height: 46, depth: 60, opacity: 90 },
+      brightness: { enabled: false, useSensor: false, darkLux: 20, brightLux: 300, dayFrom: '08:00', nightFrom: '20:00', fadeMin: 30, screens: { DISPLAY1: { day: 70, night: 42 }, DISPLAY2: { day: 15, night: 9 } } },
       oled: { enabled: false, dimAfterMin: 2, blackAfterMin: 5, offAfterMin: 15, neverInGame: true, inGameAfterMin: 5, dimPercent: 60, excludedScreens: [] },
       profiles: [
         { id: 'bios', name: 'BIOS', color: '#8a94a6', builtIn: true, groups: {}, fans: {} },
@@ -1638,6 +1727,8 @@ const Mock = {
       case 'setOptions': Object.assign(s, m.options); break;
       case 'setOverlay': Object.assign(s.overlay, m.options); delete s.overlay.resetPosition; break;
       case 'setOled': Object.assign(s.oled, m.options); break;
+      case 'setBrightness': { const { screen, ...rest } = m.options; Object.assign(s.brightness, rest); if (screen) s.brightness.screens[screen.id] = { day: screen.day, night: screen.night }; break; }
+      case 'brightnessPage': onMessage({ type: 'lightSensor', data: { connected: false, lux: null, error: null } }); onMessage({ type: 'brightness', data: [{ id: 'DISPLAY1', name: 'Monitor 1 (principale)', size: '5120 × 1440', current: 70 }, { id: 'DISPLAY2', name: 'Monitor 2', size: '1920 × 1080', current: 15 }] }); return;
       case 'setRgb': Object.assign(s.rgb, m.options); break;
       case 'setRgbZones': for (const z of m.zones) { const i = s.rgb.zones.findIndex(x => x.id === z.id); i >= 0 ? s.rgb.zones[i] = clone(z) : s.rgb.zones.push(clone(z)); } break;
       case 'scanSteam': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [{ appId: '2399420', name: 'Le Mans Ultimate', exes: [{ exe: 'Le Mans Ultimate.exe', path: 'C:\\x', size: 9e7 }], icon: null }] }), 600); return;

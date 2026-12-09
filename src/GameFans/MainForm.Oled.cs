@@ -53,7 +53,11 @@ public sealed partial class MainForm
         Ui(() =>
         {
             _oled.SetLocked(e.Reason == SessionSwitchReason.SessionLock);
-            if (!_oled.Locked) QueueBrightness(MonitorBrightness.Restore);
+            if (!_oled.Locked)
+            {
+                QueueBrightness(MonitorBrightness.Restore);
+                ReapplySchedule();   // the time may have changed while locked
+            }
             OledTick();
         });
     }
