@@ -30,8 +30,8 @@ public sealed class OledGuard
     public void ForceBlack() => _forcedAt = DateTime.UtcNow;
 
     /// <summary>
-    /// Windows was locked (Win+L) or unlocked. Nothing can be drawn over the lock screen,
-    /// so while locked the only protection is monitor standby, after a few seconds.
+    /// Windows was locked (Win+L) or unlocked. While locked the stage goes to <see cref="OledStage.Off"/>
+    /// after a few seconds: nothing can be drawn over the lock screen, so the brightness is lowered.
     /// </summary>
     public void SetLocked(bool locked)
     {

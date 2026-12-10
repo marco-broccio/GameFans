@@ -18,7 +18,7 @@
 - Regole per gruppo (CPU / Case / GPU) e personalizzazione per singola ventola, con qualsiasi sensore come sorgente
 - Giochi importabili da Steam, dai processi aperti o scegliendo il file .exe, con priorità tra più giochi
 - Pulsante "Identifica" per scoprire quale header comanda quale ventola
-- **Protezione OLED**: quando ti allontani oscura lo schermo, poi lo rende nero e mette il monitor in standby; riconosce mouse, tastiera, controller e volanti, non interviene durante giochi e video, e bloccando il PC con **Win+L** dopo pochi secondi la luminosità dei monitor va a zero (via DDC/CI) e vanno in standby
+- **Protezione OLED**: quando ti allontani oscura lo schermo, poi lo rende nero e mette il monitor in standby; riconosce mouse, tastiera, controller e volanti, non interviene durante giochi e video, e bloccando il PC con **Win+L** dopo pochi secondi la luminosità dei monitor va a zero (via DDC/CI)
 - **Luminosità a orario**: i monitor che supportano DDC/CI diventano più tenui la sera, con un passaggio graduale e valori diversi per ogni schermo; con un sensore USB Yocto-Light seguono invece la luce della stanza
 - Icona nell'area di notifica, avvio con Windows senza richiesta UAC, notifiche
 - **Aggiornamenti automatici** da GitHub Releases (Velopack)

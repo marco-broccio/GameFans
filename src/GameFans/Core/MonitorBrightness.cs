@@ -6,6 +6,7 @@ namespace GameFans.Core;
 /// <summary>
 /// Turns monitors down to zero brightness over DDC/CI and back. Used on the lock screen, where nothing
 /// can be drawn and standby is undone at once by devices that report all the time (wheels, pedals).
+/// Standby must not follow: a monitor woken from it shows its normal brightness again.
 /// The original values are saved to disk first, so they come back even if the app is closed in between.
 /// Monitors without DDC/CI are left alone. DDC/CI is slow: don't call this on the UI thread.
 /// </summary>

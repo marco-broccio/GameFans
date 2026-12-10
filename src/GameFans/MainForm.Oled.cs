@@ -32,9 +32,15 @@ public sealed partial class MainForm
             Log.Write($"Protezione OLED: {before} → {stage}");
             if (stage == OledStage.Off && ProtectedScreens(cfg).Any())
             {
-                SetMonitorsOff();
-                // On the lock screen nothing can be drawn: brightness goes down too, in case standby doesn't hold.
-                if (_oled.Locked) DimAfterStandby(ProtectedScreens(cfg).Select(s => s.DeviceName).ToList());
+                // On the lock screen nothing can be drawn, so only the brightness goes down. No standby there:
+                // devices that report all the time undo it at once, and the screen flashes black and back.
+                // Without such devices Windows turns the lock screen off by itself.
+                if (_oled.Locked)
+                {
+                    var names = ProtectedScreens(cfg).Select(s => s.DeviceName).ToList();
+                    QueueBrightness(() => MonitorBrightness.Dim(names));
+                }
+                else SetMonitorsOff();
             }
             if (_oled.WokenByController && before == OledStage.Off) WakeMonitors();
             // Come back quickly when covered, otherwise once a second is plenty.
@@ -60,16 +66,6 @@ public sealed partial class MainForm
             }
             OledTick();
         });
-    }
-
-    /// <summary>
-    /// Must come after standby: a monitor that is woken right away (Samsung OLED) shows its normal
-    /// brightness again, even though it still reports the lowered one.
-    /// </summary>
-    private async void DimAfterStandby(List<string> screens)
-    {
-        await Task.Delay(TimeSpan.FromSeconds(5));
-        if (_oled.Locked && !_shutdown) QueueBrightness(() => MonitorBrightness.Dim(screens));
     }
 
     // One at a time and in order, away from the UI thread (DDC/CI is slow).

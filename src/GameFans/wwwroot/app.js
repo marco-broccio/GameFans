@@ -1486,7 +1486,7 @@ function renderOled() {
       <div class="glass card reveal" style="animation-delay:.05s">
         <h3>Monitor da proteggere</h3>
         ${(S.screens ?? []).map(m => `<div class="set-row"><div>${esc(m.name)}<small>${esc(m.size)}</small></div><label class="switch"><input type="checkbox" data-screen="${esc(m.id)}" ${o.excludedScreens.includes(m.id) ? '' : 'checked'}><span></span></label></div>`).join('')}
-        <div class="set-row"><div>Mi allontano<small>Premi <b>Win+L</b>: dopo circa 15 secondi i monitor vanno in standby e la luminosità va a zero (se il monitor lo permette), anche con un gioco aperto. Allo sblocco torna com'era</small></div><button class="btn small" id="oledNow">Schermo nero ora</button></div>
+        <div class="set-row"><div>Mi allontano<small>Premi <b>Win+L</b>: dopo 10 secondi la luminosità va a zero (se il monitor lo permette), anche con un gioco aperto. Allo sblocco torna com'era</small></div><button class="btn small" id="oledNow">Schermo nero ora</button></div>
         <p class="fan-sub" style="margin:12px 0 0">Mentre guardi un video non interviene. Collega i tuoi giochi nella pagina Giochi perché vengano riconosciuti. Nei giochi a schermo intero esclusivo funziona solo lo standby. La protezione riduce il rischio di burn-in, ma non ripara quello già presente.</p>
       </div>
     </div>`;
