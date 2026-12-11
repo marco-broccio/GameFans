@@ -20,6 +20,7 @@
 - Pulsante "Identifica" per scoprire quale header comanda quale ventola
 - **Protezione OLED**: quando ti allontani oscura lo schermo, poi lo rende nero e mette il monitor in standby; riconosce mouse, tastiera, controller e volanti, non interviene durante giochi e video, e bloccando il PC con **Win+L** dopo pochi secondi la luminosità dei monitor va a zero (via DDC/CI)
 - **Luminosità a orario**: i monitor che supportano DDC/CI diventano più tenui la sera, con un passaggio graduale e valori diversi per ogni schermo; con un sensore USB Yocto-Light seguono invece la luce della stanza
+- **Volante GSI X-29**: colori, luminosità e lampeggio alla pressione dei LED dei tasti, senza SimHub (se SimHub è aperto, i LED restano a lui), più la prova di tasti e assi
 - Icona nell'area di notifica, avvio con Windows senza richiesta UAC, notifiche
 - **Aggiornamenti automatici** da GitHub Releases (Velopack)
 

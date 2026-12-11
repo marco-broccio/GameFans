@@ -82,6 +82,7 @@ public sealed class AppSettings
     public RgbSettings Rgb { get; set; } = new();
     public OledSettings Oled { get; set; } = new();
     public BrightnessSettings Brightness { get; set; } = new();
+    public WheelSettings Wheel { get; set; } = new();
 
     public static AppSettings CreateDefault()
     {
@@ -141,6 +142,22 @@ public sealed class RgbSettings
     public bool Enabled { get; set; }
     public bool Sync { get; set; } = true;
     public List<RgbZoneSettings> Zones { get; set; } = new();
+}
+
+/// <summary>LEDs of the GSI X-29 wheel. The defaults are its "Miami" gradient.</summary>
+public sealed class WheelSettings
+{
+    /// <summary>Only matters with the wheel plugged in and SimHub closed.</summary>
+    public bool Enabled { get; set; } = true;
+    /// <summary>One per button: five on the left from the top, then five on the right.</summary>
+    public List<string> Colors { get; set; } = new()
+    {
+        "#00956C", "#1D8475", "#4B6984", "#824995", "#DD14B1",
+        "#00956C", "#1D8475", "#4B6984", "#824995", "#DD14B1",
+    };
+    public string PressColor { get; set; } = "#FFFF00";
+    /// <summary>0–100 %.</summary>
+    public int Brightness { get; set; } = 60;
 }
 
 /// <summary>Burn-in protection for OLED screens while the user is away. Delays are in minutes without input.</summary>

@@ -1,5 +1,7 @@
 ## Novità
 
+- **Volante GSI X-29** (nuova pagina Dispositivi): GameFans accende i LED dei tasti senza bisogno di SimHub, con il gradiente Miami, il lampeggio alla pressione, colori e luminosità a scelta. Con SimHub aperto lascia fare a lui. Nella stessa pagina puoi provare tasti e assi del volante
+
 - **Win+L senza lampeggi**: lo schermo non fa più nero, poi di nuovo visibile e poi scuro. Dopo 10 secondi la luminosità si abbassa una volta sola e resta così fino allo sblocco
 
 - **Win+L sempre con la riduzione**: bloccando Windows la protezione OLED abbassa lo schermo anche mentre un gioco è attivo, anche con controller o volante collegati

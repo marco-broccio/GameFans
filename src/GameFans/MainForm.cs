@@ -59,6 +59,7 @@ public sealed partial class MainForm : Form
                 });
         };
         _rgb.Apply(CloneRgb(_store.Current.Rgb));
+        InitWheel();
         _engine.ProfileOverride = () => _stress.ProfileOverride;
         _engine.StateUpdated += s =>
         {
@@ -637,6 +638,15 @@ public sealed partial class MainForm : Form
                     SetOled(P("options").Clone());
                     break;
 
+                case "devicesPage":
+                    SetDevicesPage(P("open").GetBoolean());
+                    break;
+
+                case "setWheel":
+                    // Cloned: the change runs later, after the message document is gone.
+                    SetWheel(P("options").Clone());
+                    break;
+
                 case "brightnessPage":
                     LoadBrightness();
                     break;
@@ -878,6 +888,8 @@ public sealed partial class MainForm : Form
         RemoveCovers();
         RestoreBrightnessNow();
         LightSensor.Close();
+        _wheel.Dispose();
+        _wheelLights.Dispose();   // turns the wheel's LEDs off
         _stress.Dispose();
         try { UnregisterHotKey(Handle, HotkeyOverlay); } catch { }
         _overlay?.Close();
