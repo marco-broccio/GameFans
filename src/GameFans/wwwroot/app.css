@@ -505,6 +505,14 @@ input[type=range]::-webkit-slider-thumb {
 .pick select { max-width: 220px; }
 .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(255, 255, 255, .1); border-top-color: var(--cyan); animation: spin .8s linear infinite; margin: 30px auto; }
 
+/* devices: home */
+.device-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 18px; }
+.device-tile { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; font: inherit; color: var(--text); cursor: pointer; transition: border-color .25s, background .25s; }
+.device-tile:hover, .device-tile:focus-visible { border-color: var(--cyan); background: rgba(0, 229, 255, .06); }
+.device-tile svg { width: 150px; height: 100px; fill: rgba(255, 255, 255, .06); stroke: var(--cyan); stroke-width: 2; filter: drop-shadow(0 0 8px rgba(0, 229, 255, .35)); }
+.device-tile h3 { margin: 6px 0 0; }
+.device-tile .badge { margin-top: 4px; }
+
 /* devices: LED profile */
 .led-sides { display: flex; justify-content: space-between; gap: 24px; margin: 14px 0; max-width: 520px; }
 .led-sides > div { display: flex; flex-direction: column; gap: 10px; flex: 1; }

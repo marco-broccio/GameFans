@@ -104,7 +104,8 @@ function go(page) {
   if (page === 'optimize') scanOptimize();
   // The host only reads the wheel while its page is open.
   if (page === 'devices' || S.page === 'devices') {
-    if (page === 'devices') { S.wheel = null; S.wheelSeen = new Set(); }
+    // The menu always leads to the home of the devices.
+    if (page === 'devices') { S.wheel = null; S.wheelSeen = new Set(); S.device = null; }
     api.send('devicesPage', { open: page === 'devices' });
   }
   S.page = page;
@@ -1599,13 +1600,47 @@ function renderOptimize() {
 /* ================= devices: the wheel ================= */
 const HAT = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 
+/* The devices GameFans knows. Each one gets a tile on the home and a page of its own. */
+const DEVICES = [
+  {
+    id: 'x29', name: 'GSI X-29', kind: 'Volante · LED dei tasti e prova dei comandi',
+    icon: '<svg viewBox="0 0 120 80"><path d="M28 10h64c12 0 20 9 22 24l3 22c1 10-4 17-12 17-7 0-11-5-15-13l-4-8H34l-4 8c-4 8-8 13-15 13-8 0-13-7-12-17l3-22C8 19 16 10 28 10Z"/><circle cx="60" cy="35" r="9"/><circle cx="33" cy="25" r="3"/><circle cx="28" cy="36" r="3"/><circle cx="33" cy="47" r="3"/><circle cx="87" cy="25" r="3"/><circle cx="92" cy="36" r="3"/><circle cx="87" cy="47" r="3"/></svg>',
+    connected: () => !!S.wheel?.connected,
+    render: renderWheelPage,
+  },
+];
+
+function openDevice(id) {
+  S.device = id;
+  renderDevices();
+  $('#page-devices').scrollTop = 0;
+}
+
 function renderDevices() {
+  const el = $('#page-devices');
+  if (!S.wheel) { el.innerHTML = '<div class="spinner"></div>'; return; }
+  const device = DEVICES.find(d => d.id === S.device);
+  if (device) { device.render(); return; }
+  el.innerHTML = `
+    <div class="head"><div><h1>Dispositivi</h1><p class="subtitle">Le periferiche che puoi gestire con GameFans. Scegline una.</p></div></div>
+    <div class="device-grid">${DEVICES.map(d => `<button class="glass card reveal device-tile" data-device="${d.id}">
+      ${d.icon}
+      <h3>${d.name}</h3>
+      <span class="fan-sub">${d.kind}</span>
+      <span class="badge ${d.connected() ? 'live' : ''}">${d.connected() ? 'Collegato' : 'Non collegato'}</span>
+    </button>`).join('')}</div>`;
+  $$('[data-device]', el).forEach(b => b.addEventListener('click', () => openDevice(b.dataset.device)));
+}
+
+function renderWheelPage() {
   const el = $('#page-devices'), w = S.wheel;
-  if (!w) { el.innerHTML = '<div class="spinner"></div>'; return; }
-  const head = '<div class="head"><div><h1>Dispositivi</h1><p class="subtitle">Il volante GSI collegato al PC. Premi i tasti, gira gli encoder e muovi le palette per vedere cosa riceve il computer.</p></div></div>';
+  const head = `<button class="btn small" id="deviceBack" style="margin-bottom:12px">← Dispositivi</button>
+    <div class="head"><div><h1>GSI X-29</h1><p class="subtitle">Scegli i colori dei LED. Premi i tasti, gira gli encoder e muovi le palette per vedere cosa riceve il computer.</p></div></div>`;
+  const bindBack = () => $('#deviceBack').addEventListener('click', () => openDevice(null));
   if (!w.connected) {
     el.innerHTML = `${head}<div class="glass card reveal" style="margin-bottom:18px"><h3>Nessun volante GSI trovato</h3>
       <p class="fan-sub">${w.error ? `Non riesco a leggerlo: ${esc(w.error)}` : 'Collegalo con il cavo USB: compare qui da solo.'}</p></div>${ledCard()}`;
+    bindBack();
     bindLedCard();
     return;
   }
@@ -1625,6 +1660,7 @@ function renderDevices() {
       <div class="set-row"><div>Croce direzionale</div><b class="num" id="wheelHat"></b></div>
     </div>`;
   $('#wheelReset').addEventListener('click', () => { S.wheelSeen.clear(); updateWheel(); });
+  bindBack();
   bindLedCard();
   updateWheel();
 }
