@@ -704,6 +704,21 @@ public sealed partial class MainForm : Form
                     Process.Start(new ProcessStartInfo("ms-settings:personalization-lighting") { UseShellExecute = true });
                     break;
 
+                case "optScan":
+                    var gamePaths = await _engine.Invoke(() => _store.Current.Games.Select(g => g.Path).OfType<string>().ToList());
+                    Send("reply", await Task.Run(() => Optimizer.Scan(gamePaths)), id);
+                    break;
+
+                case "optFix":
+                    var fixId = P("item").GetString() ?? "";
+                    Send("reply", await Task.Run(() => Optimizer.Apply(fixId)), id);
+                    break;
+
+                case "optUndo":
+                    var undoId = P("item").GetString() ?? "";
+                    Send("reply", await Task.Run(() => Optimizer.Undo(undoId)), id);
+                    break;
+
                 case "stutterLog":
                     Send("reply", _stutters.Events.OrderByDescending(e => e.When).ToList(), id);
                     break;

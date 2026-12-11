@@ -93,7 +93,7 @@ public static class GameDiscovery
         return m.Success ? m.Groups[1].Value.Replace("\\\\", "\\") : null;
     }
 
-    private static IEnumerable<string> SteamLibraries()
+    internal static IEnumerable<string> SteamLibraries()
     {
         var roots = new List<string>();
         try

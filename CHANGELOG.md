@@ -1,5 +1,7 @@
 ## Novità
 
+- **Ottimizzazione** (nuova pagina, in Gioco): cerca nel PC quello che toglie FPS o aggiunge ritardo, come un monitor sotto la sua frequenza massima, l'accelerazione del mouse, la RAM senza XMP/EXPO o i giochi su hard disk. Molti problemi si correggono con un clic, e ogni modifica si può annullare
+
 - **Menu riordinato**: le pagine sono divise in Raffreddamento, Gioco, Schermo e luci, con Impostazioni in fondo
 
 - **Volante GSI X-29** (nuova pagina Dispositivi): GameFans accende i LED dei tasti senza bisogno di SimHub, con il gradiente Miami, il lampeggio alla pressione, colori e luminosità a scelta. Con SimHub aperto lascia fare a lui. Nella stessa pagina puoi provare tasti e assi del volante

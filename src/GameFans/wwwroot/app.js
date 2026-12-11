@@ -100,6 +100,8 @@ function go(page) {
   // Monitors may have been plugged or unplugged since the last visit.
   if (page === 'oled') api.send('oledPage');
   if (page === 'brightness') api.send('brightnessPage');
+  // Settings may have changed in Windows since the last visit.
+  if (page === 'optimize') scanOptimize();
   // The host only reads the wheel while its page is open.
   if (page === 'devices' || S.page === 'devices') {
     if (page === 'devices') { S.wheel = null; S.wheelSeen = new Set(); }
@@ -111,7 +113,7 @@ function go(page) {
   render(page);
 }
 function render(page = S.page) {
-  ({ dashboard: renderDashboard, fans: renderFans, profiles: renderProfiles, games: renderGames, rgb: renderRgb, overlay: renderOverlay, oled: renderOled, brightness: renderBrightness, devices: renderDevices, stress: renderStress, settings: renderSettings })[page]?.();
+  ({ dashboard: renderDashboard, fans: renderFans, profiles: renderProfiles, games: renderGames, optimize: renderOptimize, rgb: renderRgb, overlay: renderOverlay, oled: renderOled, brightness: renderBrightness, devices: renderDevices, stress: renderStress, settings: renderSettings })[page]?.();
 }
 
 /* ================= spinning fans ================= */
@@ -1509,6 +1511,91 @@ function renderOled() {
   $('#oledNow').addEventListener('click', () => api.send('oledNow'));
 }
 
+/* ================= optimization ================= */
+const SEVERITY = { high: 'Impatto alto', medium: 'Impatto medio', low: 'Impatto basso', info: 'Da sapere', ok: 'A posto' };
+const SEVERITY_ORDER = ['high', 'medium', 'low', 'info', 'ok'];
+
+async function scanOptimize() {
+  if (S.optScanning) return;
+  S.optScanning = true;
+  if (S.page === 'optimize') renderOptimize();
+  const items = await api.request('optScan');
+  S.optScanning = false;
+  S.opt = items ?? S.opt;
+  S.optFailed = !items;
+  if (S.page === 'optimize') renderOptimize();
+}
+
+function optRow(i) {
+  const buttons = [
+    i.fix && i.severity !== 'ok' ? `<button class="btn small primary" data-opt-fix="${esc(i.id)}">${esc(i.fix)}</button>` : '',
+    ...(i.severity !== 'ok' ? i.links ?? [] : []).map(l => `<button class="btn small" data-opt-link="${esc(l.code)}">${esc(l.label)}</button>`),
+    i.canUndo ? `<button class="btn small" data-opt-undo="${esc(i.id)}">Annulla modifica</button>` : '',
+  ].join('');
+  return `<div class="opt-row ${i.severity}">
+    <span class="opt-sev">${SEVERITY[i.severity]}</span>
+    <div class="opt-text"><b>${esc(i.title)}</b><small>${esc(i.area)} · ${esc(i.detail)}</small></div>
+    <div class="row opt-buttons">${buttons}</div>
+  </div>`;
+}
+
+/* A new refresh rate can leave a screen black: without a confirmation it goes back by itself. */
+function confirmRefresh(item) {
+  let left = 15;
+  modal(`<h3>Vedi bene lo schermo?</h3>
+    <p class="subtitle">Se non confermi, torno alla frequenza di prima tra <b class="num" id="optLeft">${left}</b> secondi.</p>
+    <div class="row" style="justify-content:flex-end"><button class="btn" id="optRevert">Torna indietro</button><button class="btn primary" id="optKeep">Tieni così</button></div>`);
+  const finish = async keep => {
+    clearInterval(timer);
+    closeModal();
+    if (keep) return;
+    const r = await api.request('optUndo', { item });
+    toast(r?.ok ? 'Frequenza ripristinata' : 'Non ripristinata', r?.message ?? '', r?.ok ? '#3ddc97' : '#ffb020', ICONS.bolt);
+    scanOptimize();
+  };
+  const timer = setInterval(() => {
+    left--;
+    const count = $('#optLeft');
+    if (count) count.textContent = left;
+    if (left <= 0) finish(false);
+  }, 1000);
+  $('#optKeep').addEventListener('click', () => finish(true));
+  $('#optRevert').addEventListener('click', () => finish(false));
+}
+
+function renderOptimize() {
+  const el = $('#page-optimize');
+  const head = `<div class="head"><div><h1>Ottimizzazione</h1><p class="subtitle">Cerca nel PC quello che toglie FPS o aggiunge ritardo ai comandi. La scansione non cambia niente.</p></div>
+    <div class="row"><button class="btn" id="optScan" ${S.optScanning ? 'disabled' : ''}>${S.optScanning ? 'Scansione…' : 'Scansiona di nuovo'}</button></div></div>`;
+  if (!S.opt) {
+    el.innerHTML = head + (S.optFailed && !S.optScanning ? '<div class="glass card">La scansione non è riuscita. Riprova.</div>' : '<div class="spinner"></div>');
+  } else {
+    const sorted = [...S.opt].sort((a, b) => SEVERITY_ORDER.indexOf(a.severity) - SEVERITY_ORDER.indexOf(b.severity));
+    const problems = sorted.filter(i => !['ok', 'info'].includes(i.severity));
+    const notes = sorted.filter(i => i.severity === 'info');
+    const fine = sorted.filter(i => i.severity === 'ok');
+    const card = (title, list) => list.length ? `<h2>${title}</h2><div class="glass card opt-list">${list.map(optRow).join('')}</div>` : '';
+    el.innerHTML = `${head}
+      <div class="glass card opt-summary ${problems.length ? '' : 'clean'}">
+        <b class="num">${problems.length}</b>
+        <div><h3>${problems.length === 0 ? 'Tutto a posto' : problems.length === 1 ? 'Cosa da sistemare' : 'Cose da sistemare'}</h3>
+        <span class="fan-sub">Controlli superati: ${fine.length}.Ogni modifica fatta da qui si può annullare.</span></div>
+      </div>
+      ${card('Da sistemare', problems)}${card('Da sapere', notes)}${card('A posto', fine)}`;
+  }
+  $('#optScan').addEventListener('click', scanOptimize);
+  $$('[data-opt-link]', el).forEach(b => b.addEventListener('click', () => api.request('stutterFix', { code: b.dataset.optLink })));
+  const change = (b, cmd, item) => b.addEventListener('click', async () => {
+    b.disabled = true;
+    const r = await api.request(cmd, { item });
+    toast(r?.ok ? 'Fatto' : 'Non applicato', r?.message ?? '', r?.ok ? '#3ddc97' : '#ffb020', ICONS.bolt);
+    scanOptimize();
+    if (r?.ok && cmd === 'optFix' && item.startsWith('display:')) confirmRefresh(item);
+  });
+  $$('[data-opt-fix]', el).forEach(b => change(b, 'optFix', b.dataset.optFix));
+  $$('[data-opt-undo]', el).forEach(b => change(b, 'optUndo', b.dataset.optUndo));
+}
+
 /* ================= devices: the wheel ================= */
 const HAT = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
 
@@ -1947,6 +2034,23 @@ const Mock = {
       case 'sacState': onMessage({ type: 'reply', id: m.id, data: { state: 'on' } }); return;
       case 'stutterFix': onMessage({ type: 'reply', id: m.id, data: { ok: true, message: m.code.startsWith('fans:') ? 'Ventole GPU +10% nel profilo Gaming.' : 'Impostazioni aperte.' } }); return;
       case 'clearStutters': this.stutters = []; onMessage({ type: 'reply', id: m.id, data: true }); return;
+      case 'optScan': {
+        const fixed = this.optFixed ??= new Set();
+        const item = (id, area, severity, title, detail, fix, links) => fixed.has(id)
+          ? { id, area, severity: 'ok', title, detail: 'Sistemato.', canUndo: true }
+          : { id, area, severity, title, detail, fix, links };
+        setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [
+          item('display:1', 'Schermo', 'high', 'Monitor 1 (2560 × 1440): 60 Hz invece di 240 Hz', 'Il monitor può mostrare più immagini al secondo di quante gliene mandi Windows: meno fluidità e più ritardo.', 'Passa a 240 Hz', [{ label: 'Impostazioni schermo', code: 'uri:ms-settings:display-advanced' }]),
+          item('mouse', 'Input', 'medium', "Il mouse ha l'accelerazione attiva", '"Aumenta precisione puntatore" rende la mira meno costante.', 'Disattiva'),
+          item('hdd', 'Dischi', 'medium', 'Hai giochi su un hard disk (D:)', 'Caricamenti lunghi e scatti quando il gioco legge nuove zone.'),
+          item('usb', 'Input', 'low', 'Windows può sospendere i dispositivi USB', 'Può addormentare mouse, controller, volante o pedali.', 'Disattiva'),
+          item('integrity', 'Windows', 'info', 'Integrità della memoria attiva', 'In alcuni giochi costa qualche FPS. Consiglio di lasciarla attiva.', null, [{ label: 'Isolamento core', code: 'uri:windowsdefender://coreisolation' }]),
+          { id: 'gamemode', area: 'Windows', severity: 'ok', title: 'Modalità gioco attiva', detail: 'Windows dà la precedenza al gioco.' },
+        ] }), 500);
+        return;
+      }
+      case 'optFix': this.optFixed.add(m.item); onMessage({ type: 'reply', id: m.id, data: { ok: true, message: 'Modifica applicata.' } }); return;
+      case 'optUndo': this.optFixed.delete(m.item); onMessage({ type: 'reply', id: m.id, data: { ok: true, message: "Rimesso com'era." } }); return;
       case 'stutterLog': {
         const snap = { fps: 92, gpuLoad: 81, cpuLoad: 34, cpuMaxCore: 71, gpuTemp: 63, cpuTemp: 72, gpuClock: 2805, cpuClock: 5210, vramUsedMb: 9800, vramTotalMb: 16303, ramUsedGb: 15.4, ramTotalGb: 31.1, diskActivity: 96, disk: 'WDC WD10EZEX-08WN4A0', topProcess: 'MsMpEng', topProcessCpu: 14.2 };
         this.stutters ??= [
