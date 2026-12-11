@@ -719,6 +719,11 @@ public sealed partial class MainForm : Form
                     Send("reply", await Task.Run(() => Optimizer.Undo(undoId)), id);
                     break;
 
+                case "dpcMeasure":
+                    var dpcSeconds = Math.Clamp(P("seconds").GetInt32(), 5, 120);
+                    Send("reply", await Task.Run(() => DpcMonitor.Measure(dpcSeconds)), id);
+                    break;
+
                 case "stutterLog":
                     Send("reply", _stutters.Events.OrderByDescending(e => e.When).ToList(), id);
                     break;

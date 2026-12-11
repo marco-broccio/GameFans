@@ -1564,6 +1564,53 @@ function confirmRefresh(item) {
   $('#optRevert').addEventListener('click', () => finish(false));
 }
 
+/* DPC latency: how long drivers keep the processor busy. Measured on request, it takes a while. */
+const DPC_SECONDS = 30;
+const DPC_VERDICT = {
+  good: ['ok', 'Nessun driver rallenta il sistema', 'Tutti rispondono in tempi brevi.'],
+  warn: ['medium', 'Qualche ritardo occasionale', 'Di solito non si nota. Se senti microscatti o l\'audio gracchia, parti dal primo driver della lista.'],
+  bad: ['high', 'Un driver blocca il sistema troppo a lungo', 'È una causa tipica di microscatti e audio che gracchia. Parti dal primo driver della lista.'],
+};
+const dpcTime = us => us >= 1000 ? `${(us / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 })} ms` : `${Math.round(us)} µs`;
+
+async function measureDpc() {
+  if (S.dpcLeft) return;
+  S.dpcLeft = DPC_SECONDS;
+  renderOptimize();
+  const timer = setInterval(() => {
+    S.dpcLeft = Math.max(1, S.dpcLeft - 1);
+    const count = $('#dpcLeft');
+    if (count) count.textContent = S.dpcLeft;
+  }, 1000);
+  const r = await api.request('dpcMeasure', { seconds: DPC_SECONDS });
+  clearInterval(timer);
+  S.dpcLeft = 0;
+  S.dpc = r ?? { error: 'Misura non riuscita. Riprova.' };
+  if (S.page === 'optimize') renderOptimize();
+}
+
+function dpcCard() {
+  const r = S.dpc;
+  let body = '';
+  if (S.dpcLeft) {
+    body = `<p class="fan-sub dpc-note">Sto misurando, ancora <b class="num" id="dpcLeft">${S.dpcLeft}</b> secondi. Intanto usa il PC come quando senti gli scatti, per esempio con il gioco aperto.</p>`;
+  } else if (r?.error) {
+    body = `<p class="fan-sub dpc-note">${esc(r.error)}</p>`;
+  } else if (r) {
+    const [severity, title, text] = DPC_VERDICT[r.verdict];
+    const row = (sev, label, name, detail) => `<div class="opt-row ${sev}"><span class="opt-sev">${label}</span><div class="opt-text"><b>${esc(name)}</b><small>${esc(detail)}</small></div></div>`;
+    body = row(severity, `max ${dpcTime(r.maxUs)}`, title, text) + r.drivers.slice(0, 5).map(d => {
+      const sev = d.maxUs >= 1000 ? 'high' : d.maxUs >= 500 ? 'medium' : 'ok';
+      const slow = d.slow === 1 ? '1 ritardo oltre 0,5 ms' : `${d.slow} ritardi oltre 0,5 ms`;
+      return row(sev, dpcTime(d.maxUs), d.name, sev === 'ok' ? d.file : `${d.file} · ${slow}. ${d.advice ?? ''}`);
+    }).join('');
+  }
+  return `<h2>Latenza dei driver (DPC)</h2><div class="glass card opt-list">
+    <div class="dpc-head"><span class="fan-sub">Trova il driver che causa microscatti e audio che gracchia. La misura dura ${DPC_SECONDS} secondi e non cambia niente.</span>
+      <button class="btn small primary" id="dpcStart" ${S.dpcLeft ? 'disabled' : ''}>${S.dpcLeft ? 'Misuro…' : r ? 'Misura di nuovo' : 'Misura'}</button></div>
+    ${body}</div>`;
+}
+
 function renderOptimize() {
   const el = $('#page-optimize');
   const head = `<div class="head"><div><h1>Ottimizzazione</h1><p class="subtitle">Cerca nel PC quello che toglie FPS o aggiunge ritardo ai comandi. La scansione non cambia niente.</p></div>
@@ -1580,11 +1627,12 @@ function renderOptimize() {
       <div class="glass card opt-summary ${problems.length ? '' : 'clean'}">
         <b class="num">${problems.length}</b>
         <div><h3>${problems.length === 0 ? 'Tutto a posto' : problems.length === 1 ? 'Cosa da sistemare' : 'Cose da sistemare'}</h3>
-        <span class="fan-sub">Controlli superati: ${fine.length}.Ogni modifica fatta da qui si può annullare.</span></div>
+        <span class="fan-sub">Controlli superati: ${fine.length}. Ogni modifica fatta da qui si può annullare.</span></div>
       </div>
-      ${card('Da sistemare', problems)}${card('Da sapere', notes)}${card('A posto', fine)}`;
+      ${card('Da sistemare', problems)}${dpcCard()}${card('Da sapere', notes)}${card('A posto', fine)}`;
   }
   $('#optScan').addEventListener('click', scanOptimize);
+  $('#dpcStart')?.addEventListener('click', measureDpc);
   $$('[data-opt-link]', el).forEach(b => b.addEventListener('click', () => api.request('stutterFix', { code: b.dataset.optLink })));
   const change = (b, cmd, item) => b.addEventListener('click', async () => {
     b.disabled = true;
@@ -2083,6 +2131,17 @@ const Mock = {
           item('integrity', 'Windows', 'info', 'Integrità della memoria attiva', 'In alcuni giochi costa qualche FPS. Consiglio di lasciarla attiva.', null, [{ label: 'Isolamento core', code: 'uri:windowsdefender://coreisolation' }]),
           { id: 'gamemode', area: 'Windows', severity: 'ok', title: 'Modalità gioco attiva', detail: 'Windows dà la precedenza al gioco.' },
         ] }), 500);
+        return;
+      }
+      case 'dpcMeasure': {
+        const d = (file, name, maxUs, slow, advice) => ({ file, name, maxUs, slow, advice, count: 9000, verySlow: slow, totalMs: 40 });
+        setTimeout(() => onMessage({ type: 'reply', id: m.id, data: { seconds: m.seconds, verdict: 'bad', maxUs: 2140, error: null, drivers: [
+          d('ndis.sys', 'Network Driver Interface Specification (NDIS)', 2140, 7, 'È la rete: aggiorna il driver della scheda di rete o Wi-Fi dal sito del produttore e disattiva il suo risparmio energetico.'),
+          d('nvlddmkm.sys', 'NVIDIA Windows Kernel Mode Driver', 680, 2, 'È la scheda video: installa l\'ultimo driver.'),
+          d('ntoskrnl.exe', 'NT Kernel & System', 310, 0),
+          d('dxgkrnl.sys', 'DirectX Graphics Kernel', 240, 0),
+          d('USBXHCI.SYS', 'USB XHCI Driver', 120, 0),
+        ] } }), 3000);
         return;
       }
       case 'optFix': this.optFixed.add(m.item); onMessage({ type: 'reply', id: m.id, data: { ok: true, message: 'Modifica applicata.' } }); return;

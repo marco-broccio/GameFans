@@ -1,5 +1,7 @@
 ## Novità
 
+- **Latenza dei driver (DPC)**, nella pagina Ottimizzazione: in 30 secondi trova quale driver causa microscatti e audio che gracchia, e ti dice cosa fare
+
 - **Home dei dispositivi**: la pagina Dispositivi ora mostra un riquadro per ogni periferica; clicca su GSI X-29 per i LED e la prova dei comandi
 
 - **Ottimizzazione** (nuova pagina, in Gioco): cerca nel PC quello che toglie FPS o aggiunge ritardo, come un monitor sotto la sua frequenza massima, l'accelerazione del mouse, la RAM senza XMP/EXPO o i giochi su hard disk. Molti problemi si correggono con un clic, e ogni modifica si può annullare
