@@ -57,24 +57,27 @@ body.idle *, body.idle *::before, body.idle *::after { animation-play-state: pau
   background: linear-gradient(180deg, rgba(14, 17, 30, .85), rgba(10, 12, 22, .75));
   backdrop-filter: blur(18px);
 }
-.brand { display: flex; align-items: center; gap: 12px; padding: 0 8px 22px; }
+.brand { display: flex; align-items: center; gap: 12px; padding: 0 8px 14px; }
 .brand-logo { width: 42px; height: 42px; filter: drop-shadow(0 0 10px rgba(0, 229, 255, .45)); animation: spin 6s linear infinite; }
 .brand-name { font-size: 20px; letter-spacing: .2px; font-weight: 600; }
 .brand-name b { background: linear-gradient(90deg, var(--cyan), var(--pink)); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .brand-sub { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 150px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-nav { display: flex; flex-direction: column; gap: 4px; }
+/* Scrolls on short windows. The side margins leave room for the active marker. */
+nav { display: flex; flex-direction: column; gap: 2px; flex: 1; min-height: 0; overflow-y: auto; margin: 0 -14px 10px; padding: 0 14px; scrollbar-width: none; }
 nav a {
-  position: relative; display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 12px;
+  position: relative; display: flex; align-items: center; gap: 12px; padding: 7px 14px; border-radius: 10px; flex: none;
   color: var(--muted); cursor: pointer; transition: color .25s, background .25s;
 }
+.nav-title { padding: 12px 14px 4px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: 1.4px; color: var(--dim); }
+nav a.nav-last { margin-top: auto; }
 nav a svg { width: 20px; height: 20px; fill: currentColor; transition: transform .3s var(--ease); }
 nav a:hover { color: var(--text); background: rgba(255, 255, 255, .04); }
 nav a:hover svg { transform: scale(1.12); }
 nav a.active { color: #fff; background: linear-gradient(90deg, rgba(0, 229, 255, .16), rgba(139, 92, 255, .06)); }
 nav a.active::before {
-  content: ""; position: absolute; left: -14px; top: 10px; bottom: 10px; width: 3px; border-radius: 3px;
+  content: ""; position: absolute; left: -14px; top: 7px; bottom: 7px; width: 3px; border-radius: 3px;
   background: var(--cyan); box-shadow: 0 0 12px var(--cyan);
 }
 nav a.active svg { color: var(--cyan); filter: drop-shadow(0 0 6px rgba(0, 229, 255, .7)); }

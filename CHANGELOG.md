@@ -1,5 +1,7 @@
 ## Novità
 
+- **Menu riordinato**: le pagine sono divise in Raffreddamento, Gioco, Schermo e luci, con Impostazioni in fondo
+
 - **Volante GSI X-29** (nuova pagina Dispositivi): GameFans accende i LED dei tasti senza bisogno di SimHub, con il gradiente Miami, il lampeggio alla pressione, colori e luminosità a scelta. Con SimHub aperto lascia fare a lui. Nella stessa pagina puoi provare tasti e assi del volante
 
 - **Win+L senza lampeggi**: lo schermo non fa più nero, poi di nuovo visibile e poi scuro. Dopo 10 secondi la luminosità si abbassa una volta sola e resta così fino allo sblocco
