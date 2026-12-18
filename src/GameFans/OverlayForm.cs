@@ -16,6 +16,7 @@ public sealed class OverlayForm : Form
 
     private OverlaySettings _cfg = new();
     private OverlayData _data = new();
+    private long _topmostAt;
 
     public event Action<Point>? Moved;
     public event Action? ResetMinRequested;
@@ -100,8 +101,12 @@ public sealed class OverlayForm : Form
             var dst = new POINT(Left, Top);
             var blend = new BLENDFUNCTION { BlendOp = 0, SourceConstantAlpha = alpha, AlphaFormat = 1 };
             UpdateLayeredWindow(Handle, screenDc, ref dst, ref size, memDc, ref src, 0, ref blend, 2);
-            // Some games push themselves above other topmost windows: reassert.
-            SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+            // Some games push themselves above other topmost windows: reassert, once a second is enough.
+            if (Environment.TickCount64 - _topmostAt >= 1000)
+            {
+                _topmostAt = Environment.TickCount64;
+                SetWindowPos(Handle, new IntPtr(-1), 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010);
+            }
         }
         finally
         {

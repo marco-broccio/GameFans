@@ -232,10 +232,28 @@ public static class OverlayPainter
         g.FillPath(b, gp);
     }
 
-    private sealed class Fonts : IDisposable
+    /// <summary>
+    /// Font sets are cached by size: the overlay is drawn up to 60 times a second at the same size,
+    /// and creating five GDI+ fonts per frame (several times while fitting the text) was pure waste.
+    /// Everything is drawn on the UI thread; the lock only protects the preview.
+    /// </summary>
+    private sealed class Fonts
     {
+        private static readonly Dictionary<float, Fonts> Cache = new();
+        public static Fonts Get(float size)
+        {
+            size = MathF.Round(size, 2);
+            lock (Cache)
+            {
+                if (Cache.TryGetValue(size, out var f)) return f;
+                // Sizes change only when the settings do: keep a few, then start over.
+                if (Cache.Count >= 24) { foreach (var old in Cache.Values) old.Dispose(); Cache.Clear(); }
+                return Cache[size] = new Fonts(size);
+            }
+        }
+
         public readonly Font Big, Unit, Label, Title, Header;
-        public Fonts(float size)
+        private Fonts(float size)
         {
             Big = new Font(Font1, size, FontStyle.Regular, GraphicsUnit.Pixel);
             Unit = new Font(Font1, size * 0.55f, FontStyle.Regular, GraphicsUnit.Pixel);
@@ -243,7 +261,7 @@ public static class OverlayPainter
             Title = new Font(Font1, size * 0.72f, FontStyle.Regular, GraphicsUnit.Pixel);
             Header = new Font(Font1, size * 0.88f, FontStyle.Regular, GraphicsUnit.Pixel);
         }
-        public void Dispose() { Big.Dispose(); Unit.Dispose(); Label.Dispose(); Title.Dispose(); Header.Dispose(); }
+        private void Dispose() { Big.Dispose(); Unit.Dispose(); Label.Dispose(); Title.Dispose(); Header.Dispose(); }
     }
 
     /// <summary>Width of an item's values (number slots + units), from templates only.</summary>
@@ -301,7 +319,7 @@ public static class OverlayPainter
 
         if (sections.Count == 0)
         {
-            using var ff = new Fonts(area.Height * 0.5f);
+            var ff = Fonts.Get(area.Height * 0.5f);
             Text(g, "GameFans", ff.Label, CpuAccent, area.X + area.Height * 0.4f, TopFor(ff.Label, area.Y + area.Height * 0.62f), false, outline);
         }
         else
@@ -323,13 +341,13 @@ public static class OverlayPainter
             float total;
             while (true)
             {
-                using var test = new Fonts(size);
+                var test = Fonts.Get(size);
                 total = Total(g, test);
                 if (total <= area.Width - area.Height * 0.45f || size <= 8) break;
                 size *= 0.94f;
             }
 
-            using var f = new Fonts(size);
+            var f = Fonts.Get(size);
             var gapW = size * 0.22f;
             var x = area.X + (area.Width - total) / 2;
             var baseline = area.Y + area.Height / 2 + size * 0.35f;
@@ -384,7 +402,7 @@ public static class OverlayPainter
         var size = rowH * 0.62f;
         while (true)
         {
-            using var test = new Fonts(size);
+            var test = Fonts.Get(size);
             var labelW = sections.SelectMany(s => s.Items.Select(it => W(g, c.ShowNames || s.Short == "FPS" ? it.Label : $"{s.Short} {it.Label}", test.Title))).DefaultIfEmpty(0).Max();
             var valuesW = sections.SelectMany(s => s.Items).Select(it => ValuesWidth(g, it, test)).DefaultIfEmpty(0).Max();
             var titleW = c.ShowNames ? sections.Where(s => s.Short != "FPS").Select(s => W(g, s.Title, test.Header)).DefaultIfEmpty(0).Max() : 0;
@@ -392,7 +410,7 @@ public static class OverlayPainter
             size *= 0.94f;
         }
 
-        using var f = new Fonts(size);
+        var f = Fonts.Get(size);
         var y = body.Y + rowH * 0.25f;
         for (var si = 0; si < sections.Count; si++)
         {

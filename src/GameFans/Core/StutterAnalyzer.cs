@@ -53,6 +53,8 @@ public sealed class StutterAnalyzer : IDisposable
         catch (Exception ex) { Log.Write("Registro scatti illeggibile: " + ex.Message); }
     }
 
+    public bool Lite { set => _procs.Lite = value; }
+
     public List<StutterEvent> Events { get { lock (_gate) return _events.ToList(); } }
 
     public void Clear()
@@ -425,6 +427,8 @@ public sealed class ProcessCpuSampler : IDisposable
     private readonly Dictionary<int, (TimeSpan Cpu, DateTime At)> _prev = new();
 
     public volatile bool Active;
+    /// <summary>Sample every 3 s instead of every second.</summary>
+    public volatile bool Lite;
 
     public ProcessCpuSampler()
     {
@@ -439,7 +443,7 @@ public sealed class ProcessCpuSampler : IDisposable
         var cores = Environment.ProcessorCount;
         while (_running)
         {
-            Thread.Sleep(1000);
+            Thread.Sleep(Lite ? 3000 : 1000);
             if (!Active) { _prev.Clear(); _last = new(); continue; }
             var now = DateTime.UtcNow;
             var list = new List<(int, string, double)>();

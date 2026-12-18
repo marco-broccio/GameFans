@@ -45,6 +45,7 @@ public sealed class FanEngine : IDisposable
     private DateTime _identifyUntil;
     private string? _error;
     private bool _gccRunning;
+    private bool _lowImpact;
 
     public event Action<EngineState>? StateUpdated;
     public event Action<ActiveInfo, bool>? ActiveChanged;   // bool = triggered by game start
@@ -53,6 +54,9 @@ public sealed class FanEngine : IDisposable
 
     /// <summary>Id of a profile that temporarily wins over games and default (stress test), or null.</summary>
     public Func<string?>? ProfileOverride { get; set; }
+
+    /// <summary>True while a game is running and the user wants GameFans to stay out of the way.</summary>
+    public Func<bool>? LowImpact { get; set; }
 
     public FanEngine(SettingsStore store)
     {
@@ -98,7 +102,12 @@ public sealed class FanEngine : IDisposable
             }
             try { Tick(); }
             catch (Exception ex) { Log.Write("Tick fallito: " + ex); }
-            next = DateTime.UtcNow.AddMilliseconds(1000);
+            // In game the sensors are read every 2 s: fewer driver calls and process scans next to the game.
+            var low = LowImpact?.Invoke() == true;
+            _lowImpact = low;
+            var priority = low ? ThreadPriority.Normal : ThreadPriority.AboveNormal;
+            if (_thread.Priority != priority) _thread.Priority = priority;
+            next = DateTime.UtcNow.AddMilliseconds(low ? 2000 : 1000);
         }
 
         _hw.Dispose();
@@ -180,7 +189,8 @@ public sealed class FanEngine : IDisposable
         _lastTick = now;
         _tickCount++;
 
-        if (_tickCount % 2 == 1)
+        // Listing every process is the costliest part of a tick: in game, every third tick (about 6 s).
+        if (_tickCount % (_lowImpact ? 3 : 2) == 1)
         {
             _runningExes = GameWatcher.RunningExeNames();
             _gccRunning = _runningExes.Contains("GCC.exe") || _runningExes.Contains("GigabyteControlCenter.exe");

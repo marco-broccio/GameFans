@@ -54,6 +54,7 @@ function onMessage(m) {
     case 'settings': onSettings(m.data); break;
     case 'stress': S.stress = m.data; if (S.page === 'stress') updateStress(); break;
     case 'active': setUiActive(m.data.active); break;
+    case 'lite': document.body.classList.toggle('lite', m.data.on); break;
     case 'update': {
       const was = S.update?.state;
       S.update = m.data; renderUpdate();
@@ -72,13 +73,6 @@ function onMessage(m) {
       (S.stutters ??= []).unshift(m.data);
       renderStutterSummary();
       break;
-    case 'wheel': {
-      const redraw = !S.wheel || S.wheel.connected !== m.data.connected || S.wheel.buttons !== m.data.buttons || S.wheel.axes.length !== m.data.axes.length;
-      S.wheel = m.data;
-      if (S.page === 'devices') redraw ? renderDevices() : updateWheel();
-      break;
-    }
-    case 'wheelLights': S.lights = m.data.status; updateLightsStatus(); break;
     case 'screens': S.screens = m.data; if (S.page === 'oled') renderOled(); break;
     case 'brightness': S.monitors = m.data; if (S.page === 'brightness') renderBrightness(); break;
     case 'lightSensor': S.sensor = m.data; if (S.page === 'brightness') updateSensorStatus(); break;
@@ -102,19 +96,13 @@ function go(page) {
   if (page === 'brightness') api.send('brightnessPage');
   // Settings may have changed in Windows since the last visit.
   if (page === 'optimize') scanOptimize();
-  // The host only reads the wheel while its page is open.
-  if (page === 'devices' || S.page === 'devices') {
-    // The menu always leads to the home of the devices.
-    if (page === 'devices') { S.wheel = null; S.wheelSeen = new Set(); S.device = null; }
-    api.send('devicesPage', { open: page === 'devices' });
-  }
   S.page = page;
   $$('#nav a').forEach(a => a.classList.toggle('active', a.dataset.page === page));
   $$('.page').forEach(p => p.classList.toggle('active', p.id === 'page-' + page));
   render(page);
 }
 function render(page = S.page) {
-  ({ dashboard: renderDashboard, fans: renderFans, profiles: renderProfiles, games: renderGames, optimize: renderOptimize, rgb: renderRgb, overlay: renderOverlay, oled: renderOled, brightness: renderBrightness, devices: renderDevices, stress: renderStress, settings: renderSettings })[page]?.();
+  ({ dashboard: renderDashboard, fans: renderFans, profiles: renderProfiles, games: renderGames, optimize: renderOptimize, rgb: renderRgb, overlay: renderOverlay, oled: renderOled, brightness: renderBrightness, stress: renderStress, settings: renderSettings })[page]?.();
 }
 
 /* ================= spinning fans ================= */
@@ -151,7 +139,8 @@ let lastFrame = performance.now();
 function frame(t) {
   requestAnimationFrame(frame);
   // 30 fps is plenty for the fans, also on 144/240 Hz monitors.
-  if (!uiActive || t - lastFrame < 32) return;
+  // In game mode (body.lite) the fans turn at 10 fps: the window only has to look alive.
+  if (!uiActive || t - lastFrame < (document.body.classList.contains('lite') ? 100 : 32)) return;
   const dt = Math.min(0.1, (t - lastFrame) / 1000); lastFrame = t;
   for (const [el, o] of spinners) {
     if (!el.isConnected) { spinners.delete(el); continue; }
@@ -1645,156 +1634,6 @@ function renderOptimize() {
   $$('[data-opt-undo]', el).forEach(b => change(b, 'optUndo', b.dataset.optUndo));
 }
 
-/* ================= devices: the wheel ================= */
-const HAT = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'];
-
-/* The devices GameFans knows. Each one gets a tile on the home and a page of its own. */
-const DEVICES = [
-  {
-    id: 'x29', name: 'GSI X-29', kind: 'Volante · LED dei tasti e prova dei comandi',
-    icon: '<svg viewBox="0 0 120 80"><path d="M28 10h64c12 0 20 9 22 24l3 22c1 10-4 17-12 17-7 0-11-5-15-13l-4-8H34l-4 8c-4 8-8 13-15 13-8 0-13-7-12-17l3-22C8 19 16 10 28 10Z"/><circle cx="60" cy="35" r="9"/><circle cx="33" cy="25" r="3"/><circle cx="28" cy="36" r="3"/><circle cx="33" cy="47" r="3"/><circle cx="87" cy="25" r="3"/><circle cx="92" cy="36" r="3"/><circle cx="87" cy="47" r="3"/></svg>',
-    connected: () => !!S.wheel?.connected,
-    render: renderWheelPage,
-  },
-];
-
-function openDevice(id) {
-  S.device = id;
-  renderDevices();
-  $('#page-devices').scrollTop = 0;
-}
-
-function renderDevices() {
-  const el = $('#page-devices');
-  if (!S.wheel) { el.innerHTML = '<div class="spinner"></div>'; return; }
-  const device = DEVICES.find(d => d.id === S.device);
-  if (device) { device.render(); return; }
-  el.innerHTML = `
-    <div class="head"><div><h1>Dispositivi</h1><p class="subtitle">Le periferiche che puoi gestire con GameFans. Scegline una.</p></div></div>
-    <div class="device-grid">${DEVICES.map(d => `<button class="glass card reveal device-tile" data-device="${d.id}">
-      ${d.icon}
-      <h3>${d.name}</h3>
-      <span class="fan-sub">${d.kind}</span>
-      <span class="badge ${d.connected() ? 'live' : ''}">${d.connected() ? 'Collegato' : 'Non collegato'}</span>
-    </button>`).join('')}</div>`;
-  $$('[data-device]', el).forEach(b => b.addEventListener('click', () => openDevice(b.dataset.device)));
-}
-
-function renderWheelPage() {
-  const el = $('#page-devices'), w = S.wheel;
-  const head = `<button class="btn small" id="deviceBack" style="margin-bottom:12px">← Dispositivi</button>
-    <div class="head"><div><h1>GSI X-29</h1><p class="subtitle">Scegli i colori dei LED. Premi i tasti, gira gli encoder e muovi le palette per vedere cosa riceve il computer.</p></div></div>`;
-  const bindBack = () => $('#deviceBack').addEventListener('click', () => openDevice(null));
-  if (!w.connected) {
-    el.innerHTML = `${head}<div class="glass card reveal" style="margin-bottom:18px"><h3>Nessun volante GSI trovato</h3>
-      <p class="fan-sub">${w.error ? `Non riesco a leggerlo: ${esc(w.error)}` : 'Collegalo con il cavo USB: compare qui da solo.'}</p></div>${ledCard()}`;
-    bindBack();
-    bindLedCard();
-    return;
-  }
-  el.innerHTML = `${head}
-    ${ledCard()}
-    <div class="glass card reveal" style="margin-bottom:18px">
-      <div class="row" style="justify-content:space-between"><h3>${esc(w.name)}</h3><span class="badge live">Collegato</span></div>
-      <div class="row" style="justify-content:space-between;margin:6px 0 12px">
-        <span class="fan-sub">I tasti accesi sono premuti ora, quelli bordati li hai già provati.</span>
-        <button class="btn small" id="wheelReset">Azzera prova</button>
-      </div>
-      <div class="wheel-keys">${Array.from({ length: w.buttons }, (_, i) => `<span class="num" data-key="${i + 1}">${i + 1}</span>`).join('')}</div>
-    </div>
-    <div class="glass card reveal" style="animation-delay:.1s">
-      <h3>Assi</h3>
-      ${w.axes.map((_, i) => `<div class="wheel-axis"><span>Asse ${i + 1}</span><div><i data-axis="${i}"></i></div><b class="num" data-axisv="${i}"></b></div>`).join('')}
-      <div class="set-row"><div>Croce direzionale</div><b class="num" id="wheelHat"></b></div>
-    </div>`;
-  $('#wheelReset').addEventListener('click', () => { S.wheelSeen.clear(); updateWheel(); });
-  bindBack();
-  bindLedCard();
-  updateWheel();
-}
-
-/* The LEDs: five buttons on each side of the wheel, the Miami gradient by default. */
-const WHEEL_KEYS = ['Flash', 'Mute', 'Enable', 'Prev', 'X1', 'Pit Limit', 'Radio', 'Reset', 'Next', 'X2'];
-const LIGHTS = {
-  on: 'I LED del volante li sta gestendo GameFans.',
-  simhub: 'SimHub è aperto e comanda lui i LED: chiudilo e GameFans subentra da solo in pochi secondi.',
-  nowheel: 'Collega il volante per accendere i LED.',
-  error: 'Non riesco a scrivere sul volante. Riprovo da solo.',
-  off: 'Spento: GameFans non tocca i LED.',
-};
-
-function sendWheel(options) {
-  Object.assign(S.settings.wheel, options);
-  api.send('setWheel', { options });
-}
-
-function updateLightsStatus() {
-  const el = $('#ledStatus');
-  if (el) el.textContent = LIGHTS[S.lights] ?? '';
-}
-
-function ledCard() {
-  const c = S.settings?.wheel;
-  if (!c) return '';
-  const button = i => `<label class="led-btn" data-led="${i}" style="--led:${esc(c.colors[i])};--press:${esc(c.pressColor)}">
-    <input type="color" value="${esc(c.colors[i].toLowerCase())}" data-ledc="${i}"><span>${WHEEL_KEYS[i]}</span></label>`;
-  return `<div class="glass card reveal" style="margin-bottom:18px">
-    <div class="row" style="justify-content:space-between"><h3>LED del volante</h3>
-      <label class="switch"><input type="checkbox" id="ledOn" ${c.enabled ? 'checked' : ''}><span></span></label></div>
-    <p class="fan-sub" id="ledStatus"></p>
-    <div class="led-sides">
-      <div>${[0, 1, 2, 3, 4].map(button).join('')}</div>
-      <div>${[5, 6, 7, 8, 9].map(button).join('')}</div>
-    </div>
-    <div class="set-row"><div>Colore alla pressione<small>Il lampeggio quando premi un tasto</small></div><input type="color" id="ledPress" value="${esc(c.pressColor.toLowerCase())}"></div>
-    <div class="ov-slider"><div class="row" style="justify-content:space-between"><span>Luminosità</span><b class="num" id="ledBrightV">${c.brightness}%</b></div>
-      <input type="range" min="0" max="100" value="${c.brightness}" id="ledBright"></div>
-    <div class="row" style="margin-top:14px"><button class="btn small" id="ledReset">Ripristina colori Miami</button></div>
-  </div>`;
-}
-
-function bindLedCard() {
-  const el = $('#page-devices');
-  if (!S.settings?.wheel) return;
-  updateLightsStatus();
-  $('#ledOn').addEventListener('change', e => sendWheel({ enabled: e.target.checked }));
-  $$('[data-ledc]', el).forEach(input => {
-    input.addEventListener('input', () => input.parentElement.style.setProperty('--led', input.value));
-    input.addEventListener('change', () => {
-      const colors = [...S.settings.wheel.colors];
-      colors[+input.dataset.ledc] = input.value.toUpperCase();
-      sendWheel({ colors });
-    });
-  });
-  $('#ledPress').addEventListener('change', e => {
-    $$('[data-led]', el).forEach(b => b.style.setProperty('--press', e.target.value));
-    sendWheel({ pressColor: e.target.value.toUpperCase() });
-  });
-  $('#ledBright').addEventListener('input', e => { $('#ledBrightV').textContent = e.target.value + '%'; });
-  $('#ledBright').addEventListener('change', e => sendWheel({ brightness: +e.target.value }));
-  // The host answers with the new settings, which redraws the page.
-  $('#ledReset').addEventListener('click', () => api.send('setWheel', { options: { reset: true } }));
-}
-
-function updateWheel() {
-  const w = S.wheel, el = $('#page-devices');
-  if (!w?.connected) return;
-  const down = new Set(w.pressed);
-  w.pressed.forEach(n => S.wheelSeen.add(n));
-  $$('[data-key]', el).forEach(k => {
-    k.classList.toggle('on', down.has(+k.dataset.key));
-    k.classList.toggle('seen', S.wheelSeen.has(+k.dataset.key));
-  });
-  // The profile's buttons are the first ten of the wheel.
-  $$('[data-led]', el).forEach(b => b.classList.toggle('on', down.has(+b.dataset.led + 1)));
-  w.axes.forEach((v, i) => {
-    const bar = $(`[data-axis="${i}"]`, el); if (!bar) return;
-    bar.style.width = v + '%';
-    $(`[data-axisv="${i}"]`, el).textContent = v + '%';
-  });
-  const hat = $('#wheelHat', el); if (hat) hat.textContent = w.hat == null ? '—' : HAT[w.hat];
-}
-
 /* ================= brightness by time of day ================= */
 function sendBrightness(opts) {
   api.send('setBrightness', { options: opts });
@@ -1898,6 +1737,7 @@ function renderSettings() {
       </div>
       <div class="glass card reveal" style="animation-delay:.05s">
         <h3>Sicurezza e fluidità</h3>
+        ${sw('gameSaver', 'Modalità leggera in gioco', 'Mentre giochi: niente animazioni né sfocature nella finestra, sensori letti ogni 2 s, effetti RGB e grafico overlay più leggeri')}
         ${num('failsafeCpu', 'Soglia critica CPU', 'Sopra questa temperatura tutte le ventole vanno al 100%', '°C')}
         ${num('failsafeGpu', 'Soglia critica GPU', 'Idem per la scheda video', '°C')}
         ${num('rampUpPerSec', 'Accelerazione', 'Variazione massima in salita', '%/s')}
@@ -2010,14 +1850,13 @@ const Mock = {
   settings: null, t: 0, game: null,
   start() {
     this.settings = {
-      version: 1, defaultProfileId: 'bios', startWithWindows: false, minimizeToTray: true, autoUpdate: true, notifications: true,
+      version: 1, defaultProfileId: 'bios', startWithWindows: false, minimizeToTray: true, autoUpdate: true, notifications: true, gameSaver: true,
       rampUpPerSec: 10, rampDownPerSec: 3, failsafeCpu: 95, failsafeGpu: 87, gameExitDelaySec: 15, fanLabels: {}, fanGroups: {}, hiddenFans: [],
       rgb: { enabled: true, sync: false, zones: [
         { id: 'argb1', mode: 'rainbow', color: '#00E5FF', color2: '#FF2E88', brightness: 100, speed: 5, ledCount: 30, tempSource: 'cpu' },
         { id: 'argb2', mode: 'comet', color: '#FF2E88', color2: '#8B5CFF', brightness: 90, speed: 6, ledCount: 24, tempSource: 'cpu' },
         { id: 'ledc', mode: 'breathing', color: '#00E5FF', color2: '#FF2E88', brightness: 80, speed: 4, ledCount: 1, tempSource: 'cpu' }] },
       overlay: { enabled: true, onlyInGame: false, fpsOnly: false, showGpuTemp: true, showGpuLoad: false, showCpuTemp: true, showCpuLoad: false, showFps: true, showFpsMin: true, locked: false, x: 24, y: 24, width: 300, height: 46, depth: 60, opacity: 90 },
-      wheel: { enabled: true, colors: ['#00956C', '#1D8475', '#4B6984', '#824995', '#DD14B1', '#00956C', '#1D8475', '#4B6984', '#824995', '#DD14B1'], pressColor: '#FFFF00', brightness: 60 },
       brightness: { enabled: false, useSensor: false, darkLux: 20, brightLux: 300, dayFrom: '08:00', nightFrom: '20:00', fadeMin: 30, screens: { DISPLAY1: { day: 70, night: 42 }, DISPLAY2: { day: 15, night: 9 } } },
       oled: { enabled: false, dimAfterMin: 2, blackAfterMin: 5, offAfterMin: 15, neverInGame: true, inGameAfterMin: 5, dimPercent: 60, excludedScreens: [] },
       profiles: [
@@ -2097,8 +1936,6 @@ const Mock = {
       case 'setOled': Object.assign(s.oled, m.options); break;
       case 'setBrightness': { const { screen, ...rest } = m.options; Object.assign(s.brightness, rest); if (screen) s.brightness.screens[screen.id] = { day: screen.day, night: screen.night }; break; }
       case 'brightnessPage': onMessage({ type: 'lightSensor', data: { connected: false, lux: null, error: null } }); onMessage({ type: 'brightness', data: [{ id: 'DISPLAY1', name: 'Monitor 1 (principale)', size: '5120 × 1440', current: 70 }, { id: 'DISPLAY2', name: 'Monitor 2', size: '1920 × 1080', current: 15 }] }); return;
-      case 'setWheel': if (m.options.reset) return; Object.assign(s.wheel, m.options); break;
-      case 'devicesPage': if (m.open) { onMessage({ type: 'wheelLights', data: { status: 'on' } }); onMessage({ type: 'wheel', data: { connected: true, name: 'GSI X29 - simOS', buttons: 64, pressed: [3, 12], hat: 2, axes: [0, 45, 100, 0, 0], error: null } }); } return;
       case 'setRgb': Object.assign(s.rgb, m.options); break;
       case 'setRgbZones': for (const z of m.zones) { const i = s.rgb.zones.findIndex(x => x.id === z.id); i >= 0 ? s.rgb.zones[i] = clone(z) : s.rgb.zones.push(clone(z)); } break;
       case 'scanSteam': setTimeout(() => onMessage({ type: 'reply', id: m.id, data: [{ appId: '2399420', name: 'Le Mans Ultimate', exes: [{ exe: 'Le Mans Ultimate.exe', path: 'C:\\x', size: 9e7 }], icon: null }] }), 600); return;

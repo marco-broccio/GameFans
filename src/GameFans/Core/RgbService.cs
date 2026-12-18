@@ -143,13 +143,16 @@ public sealed class RgbService : IDisposable
         }
     }
 
+    /// <summary>In game, animated effects are sent 15 times a second instead of 30.</summary>
+    public volatile bool Lite;
+
     private void Loop()
     {
         var sw = Stopwatch.StartNew();
         while (_running)
         {
             var animated = _ctl != null && _cfg.Enabled && _ctl.Zones.Any(z => !HardwareModes.Contains(ZoneCfg(z.Id).Mode));
-            if (_queue.TryTake(out var a, animated ? 33 : 500))
+            if (_queue.TryTake(out var a, animated ? (Lite ? 66 : 33) : 500))
             {
                 try { a(); } catch (Exception ex) { Log.Write("RGB: " + ex.Message); }
                 continue;

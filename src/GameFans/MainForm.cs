@@ -59,8 +59,8 @@ public sealed partial class MainForm : Form
                 });
         };
         _rgb.Apply(CloneRgb(_store.Current.Rgb));
-        InitWheel();
         _engine.ProfileOverride = () => _stress.ProfileOverride;
+        _engine.LowImpact = () => LiteMode;
         _engine.StateUpdated += s =>
         {
             _rgb.SetContext(s.CpuTemp, s.GpuTemp, s.Active.Color);
@@ -205,9 +205,17 @@ public sealed partial class MainForm : Form
         if (FpsMonitor.IsFullscreenForeground(reading.Pid)) _autoGameSeen = DateTime.UtcNow;
     }
 
+    /// <summary>A game is running and the user asked GameFans to spare its resources.</summary>
+    private bool LiteMode => _store.Current.GameSaver && (_lastActive?.Reason == "game" || AutoGameDetected);
+    private bool _liteSent;
+
     private void OverlayTick()
     {
         var o = _store.Current.Overlay;
+        var lite = LiteMode;
+        _stutters.Lite = lite;
+        _rgb.Lite = lite;
+        if (lite != _liteSent) { _liteSent = lite; Send("lite", new { on = lite }); }
         // Frame timing is needed by the overlay and, during games, by the stutter log.
         var wantFps = o.Enabled || (_store.Current.StutterLog && _lastActive?.Reason == "game");
         if (wantFps && !_fps.Running) _fps.Start();
@@ -256,7 +264,8 @@ public sealed partial class MainForm : Form
     private void UpdateGraphTimer()
     {
         var o = _store.Current.Overlay;
-        var hz = Math.Clamp(o.GraphHz, 2, 60);
+        // A 60 Hz graph repaints a layered window 60 times a second: 30 is enough to look smooth.
+        var hz = Math.Clamp(o.GraphHz, 2, LiteMode ? 30 : 60);
         var want = hz > 2 && (o.ShowGraph || o.ShowFrameTime) && _overlay is { Visible: true } && _fps.Running;
         if (want)
         {
@@ -476,7 +485,7 @@ public sealed partial class MainForm : Form
             switch (cmd)
             {
                 case "ready":
-                    _webReady = true; Send("active", new { active = ActiveForm == this });
+                    _webReady = true; Send("active", new { active = ActiveForm == this }); Send("lite", new { on = _liteSent });
                     Send("app", new { version = _updater.CurrentVersion, repo = Updater.RepoUrl, admin = Elevation.IsAdmin(), driver = Driver.PawnIoInstalled(), dataDir = SettingsStore.Dir, writeError = SettingsStore.WriteError });
                     Send("update", _updater.Status);
                     Send("rgb", _rgb.Status);
@@ -552,6 +561,7 @@ public sealed partial class MainForm : Form
                                 case "failsafeCpu": s.FailsafeCpu = Math.Clamp(prop.Value.GetDouble(), 70, 105); break;
                                 case "failsafeGpu": s.FailsafeGpu = Math.Clamp(prop.Value.GetDouble(), 65, 95); break;
                                 case "stutterLog": s.StutterLog = prop.Value.GetBoolean(); break;
+                                case "gameSaver": s.GameSaver = prop.Value.GetBoolean(); break;
                                 case "psuEfficiency": s.PsuEfficiency = Math.Clamp(prop.Value.GetInt32(), 50, 99); break;
                                 case "gameExitDelaySec": s.GameExitDelaySec = Math.Clamp(prop.Value.GetInt32(), 0, 300); break;
                                 case "startWithWindows":
@@ -636,15 +646,6 @@ public sealed partial class MainForm : Form
                 case "setOled":
                     // Cloned: the change runs later, after the message document is gone.
                     SetOled(P("options").Clone());
-                    break;
-
-                case "devicesPage":
-                    SetDevicesPage(P("open").GetBoolean());
-                    break;
-
-                case "setWheel":
-                    // Cloned: the change runs later, after the message document is gone.
-                    SetWheel(P("options").Clone());
                     break;
 
                 case "brightnessPage":
@@ -908,8 +909,6 @@ public sealed partial class MainForm : Form
         RemoveCovers();
         RestoreBrightnessNow();
         LightSensor.Close();
-        _wheel.Dispose();
-        _wheelLights.Dispose();   // turns the wheel's LEDs off
         _stress.Dispose();
         try { UnregisterHotKey(Handle, HotkeyOverlay); } catch { }
         _overlay?.Close();

@@ -40,6 +40,7 @@ public sealed class FpsMonitor : IDisposable
 
         // Running "typical frame time" (median of the last 120 frames) for spike detection.
         public readonly double[] Ring = new double[120];
+        public readonly double[] Scratch = new double[120];
         public int RingCount, RingPos, SinceMedian;
         public double Median, LastFrameMs;
         public double Min = double.MaxValue;
@@ -140,8 +141,11 @@ public sealed class FpsMonitor : IDisposable
         if (++c.SinceMedian >= 30 || c.Median == 0)
         {
             c.SinceMedian = 0;
-            var tmp = c.Ring.Take(c.RingCount).OrderBy(v => v).ToArray();
-            c.Median = tmp[tmp.Length / 2];
+            // Runs on the ETW thread every 30 frames: no LINQ, no allocation.
+            var tmp = c.Scratch;
+            Array.Copy(c.Ring, tmp, c.RingCount);
+            Array.Sort(tmp, 0, c.RingCount);
+            c.Median = tmp[c.RingCount / 2];
         }
         // Needs a stable baseline first. A spike is clearly visible: more than 2.2x the typical
         // frame and at least 8 ms longer. Pauses longer than 10 s are not stutters (menus, alt-tab).

@@ -1,14 +1,12 @@
 ## Novità
 
-- **Latenza dei driver (DPC)**, nella pagina Ottimizzazione: in 30 secondi trova quale driver causa microscatti e audio che gracchia, e ti dice cosa fare
+- **Pagina Dispositivi rimossa**: i LED e la prova dei comandi del volante GSI X-29 ora si gestiscono da LMU Companion
 
-- **Home dei dispositivi**: la pagina Dispositivi ora mostra un riquadro per ogni periferica; clicca su GSI X-29 per i LED e la prova dei comandi
+- **Latenza dei driver (DPC)**, nella pagina Ottimizzazione: in 30 secondi trova quale driver causa microscatti e audio che gracchia, e ti dice cosa fare
 
 - **Ottimizzazione** (nuova pagina, in Gioco): cerca nel PC quello che toglie FPS o aggiunge ritardo, come un monitor sotto la sua frequenza massima, l'accelerazione del mouse, la RAM senza XMP/EXPO o i giochi su hard disk. Molti problemi si correggono con un clic, e ogni modifica si può annullare
 
 - **Menu riordinato**: le pagine sono divise in Raffreddamento, Gioco, Schermo e luci, con Impostazioni in fondo
-
-- **Volante GSI X-29** (nuova pagina Dispositivi): GameFans accende i LED dei tasti senza bisogno di SimHub, con il gradiente Miami, il lampeggio alla pressione, colori e luminosità a scelta. Con SimHub aperto lascia fare a lui. Nella stessa pagina puoi provare tasti e assi del volante
 
 - **Win+L senza lampeggi**: lo schermo non fa più nero, poi di nuovo visibile e poi scuro. Dopo 10 secondi la luminosità si abbassa una volta sola e resta così fino allo sblocco
 
