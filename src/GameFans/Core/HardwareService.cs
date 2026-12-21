@@ -320,6 +320,12 @@ public sealed class HardwareService : IDisposable
             : string.CompareOrdinal(a.Id, b.Id));
 
         Log.Write($"Hardware: {MotherboardName} | {CpuName} | {GpuName} | {Fans.Count(f => f.CanControl)} ventole comandabili, {Fans.Count(f => !f.CanControl)} in sola lettura");
+
+        // Diagnostics: every CPU temperature sensor with its raw value, and the one the app uses.
+        var cpuTemps = All(_pc.Hardware).Where(h => h.HardwareType == HardwareType.Cpu)
+            .SelectMany(h => h.Sensors).Where(s => s.SensorType == SensorType.Temperature)
+            .Select(s => $"{s.Name}={(s.Value is float v ? v.ToString("0.0") : "n/d")}");
+        Log.Write($"Sensori temperatura CPU: {string.Join(" | ", cpuTemps)} | in uso: {CpuTemp?.Name ?? "nessuno"}");
     }
 
     private static bool IsJunkTemp(ISensor s) =>
