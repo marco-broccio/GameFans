@@ -1,5 +1,9 @@
 ## Novità
 
+- **Consumi in kWh e costo**: nella dashboard, quanta energia ha usato il PC da quando l'hai acceso, quanto costa e la stima di spesa al mese. Il parziale si azzera quando vuoi, e lo stress test mostra l'energia consumata. Il prezzo del kWh e le ore al giorno si impostano sotto i contatori
+
+- **Niente più ventole fantasma**: gli header senza ventole collegate non compaiono in dashboard, profili e stress test; nella pagina Ventole si possono mostrare con un clic
+
 - **Pagina Dispositivi rimossa**: i LED e la prova dei comandi del volante GSI X-29 ora si gestiscono da LMU Companion
 
 - **Latenza dei driver (DPC)**, nella pagina Ottimizzazione: in 30 secondi trova quale driver causa microscatti e audio che gracchia, e ti dice cosa fare

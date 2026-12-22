@@ -76,6 +76,10 @@ public sealed class AppSettings
     public int GameExitDelaySec { get; set; } = 15;
     /// <summary>Power supply efficiency in % used to estimate the power drawn from the wall.</summary>
     public int PsuEfficiency { get; set; } = 90;
+    /// <summary>Electricity price in €/kWh, for the cost of the energy used.</summary>
+    public double EnergyPrice { get; set; } = 0.30;
+    /// <summary>Hours a day the PC is on, for the monthly cost estimate.</summary>
+    public double HoursPerDay { get; set; } = 4;
     /// <summary>Detect stutters and FPS drops during games and log their likely cause.</summary>
     public bool StutterLog { get; set; } = true;
     /// <summary>While a game runs, GameFans polls less often and the window drops animations and blur, to leave the frames to the game.</summary>

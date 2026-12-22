@@ -43,7 +43,7 @@ public sealed record StressStatus(
     bool Running, bool Cpu, bool Gpu, int ElapsedSec, int DurationSec,
     StressPart CpuStats, StressPart GpuStats, List<StressFan> Fans, List<double?[]> History,
     int CpuThreads, int CpuErrors, string GpuAdapter, string? Message,
-    string? ProfileName, bool AutoStop, bool FailsafeHit);
+    string? ProfileName, bool AutoStop, bool FailsafeHit, double EnergyWh);
 
 /// <summary>
 /// Full load on CPU and/or GPU for a limited time. Stops by itself when a temperature can't be read
@@ -65,6 +65,7 @@ public sealed class StressTest : IDisposable
     private volatile string? _profileId;
     private string? _profileName;
     private bool _autoStop, _failsafeHit;
+    private double _energyWh, _energyAt;   // Wh used so far, and the second of the last reading
 
     public bool Running => _cts is { IsCancellationRequested: false };
 
@@ -81,7 +82,7 @@ public sealed class StressTest : IDisposable
                     // At most ~240 points: enough for the chart, light to send every second.
                     _history.Where((_, i) => i % (_history.Count / 240 + 1) == 0).ToList(),
                     Environment.ProcessorCount, _cpuErrors, _adapter, _message,
-                    _profileName, _autoStop, _failsafeHit);
+                    _profileName, _autoStop, _failsafeHit, Math.Round(_energyWh, 2));
         }
     }
 
@@ -108,6 +109,7 @@ public sealed class StressTest : IDisposable
             _adapter = ""; _message = null;
             _profileId = profile?.Id; _profileName = profile?.Name;
             _autoStop = autoStop; _failsafeHit = false;
+            _energyWh = _energyAt = 0;
             _cts = new CancellationTokenSource();
             _clock.Restart();
             var token = _cts.Token;
@@ -152,9 +154,12 @@ public sealed class StressTest : IDisposable
             _cpuStats.Load.Add(s.CpuLoad); _gpuStats.Load.Add(s.GpuLoad);
             _cpuStats.Clock.Add(s.Extra?.CpuClock); _gpuStats.Clock.Add(s.Extra?.GpuClock);
             _gpuStats.Hotspot.Add(s.GpuHotspot);
-            _fans = s.Fans.Where(f => !f.Hidden && (f.Rpm > 0 || f.Percent > 0))
+            _fans = s.Fans.Where(f => !f.Hidden && f.HasTach && (f.Rpm > 0 || f.Percent > 0))
                 .Select(f => new StressFan(f.Name, f.Percent, f.Rpm)).ToList();
             _history.Add(new[] { Math.Round(_clock.Elapsed.TotalSeconds), s.CpuTemp, s.GpuTemp });
+            var at = _clock.Elapsed.TotalSeconds;
+            _energyWh += (s.Power?.WallEstimate ?? 0) * (at - _energyAt) / 3600;
+            _energyAt = at;
             _missingTemp = (_cpu && s.CpuTemp is not > 0) || (_gpu && s.GpuTemp is not > 0) ? _missingTemp + 1 : 0;
 
             _failsafeHit |= s.Failsafe;

@@ -563,6 +563,8 @@ public sealed partial class MainForm : Form
                                 case "stutterLog": s.StutterLog = prop.Value.GetBoolean(); break;
                                 case "gameSaver": s.GameSaver = prop.Value.GetBoolean(); break;
                                 case "psuEfficiency": s.PsuEfficiency = Math.Clamp(prop.Value.GetInt32(), 50, 99); break;
+                                case "energyPrice": s.EnergyPrice = Math.Clamp(prop.Value.GetDouble(), 0, 5); break;
+                                case "hoursPerDay": s.HoursPerDay = Math.Clamp(prop.Value.GetDouble(), 0.5, 24); break;
                                 case "gameExitDelaySec": s.GameExitDelaySec = Math.Clamp(prop.Value.GetInt32(), 0, 300); break;
                                 case "startWithWindows":
                                     var want = prop.Value.GetBoolean();
@@ -571,6 +573,10 @@ public sealed partial class MainForm : Form
                             }
                         }
                     });
+                    break;
+
+                case "resetEnergy":
+                    _engine.ResetEnergyTrip();
                     break;
 
                 case "identify":
@@ -876,6 +882,7 @@ public sealed partial class MainForm : Form
             Hide();
             return;
         }
+        if (e.CloseReason == CloseReason.WindowsShutDown) _engine.EndEnergySession();
         Shutdown(false);
         base.OnFormClosing(e);
     }

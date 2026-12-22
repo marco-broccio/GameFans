@@ -46,6 +46,7 @@ public sealed class FanEngine : IDisposable
     private string? _error;
     private bool _gccRunning;
     private bool _lowImpact;
+    private volatile bool _endEnergy;
 
     public event Action<EngineState>? StateUpdated;
     public event Action<ActiveInfo, bool>? ActiveChanged;   // bool = triggered by game start
@@ -81,6 +82,11 @@ public sealed class FanEngine : IDisposable
 
     public void Identify(string fanId) => Post(() => { _identifyId = fanId; _identifyUntil = DateTime.UtcNow.AddSeconds(6); });
 
+    public void ResetEnergyTrip() => Post(_power.Energy.ResetTrip);
+
+    /// <summary>Windows is shutting down or logging off: the next start counts energy from zero.</summary>
+    public void EndEnergySession() => _endEnergy = true;
+
     private void Loop()
     {
         try { _hw.Open(); }
@@ -110,6 +116,7 @@ public sealed class FanEngine : IDisposable
             next = DateTime.UtcNow.AddMilliseconds(low ? 2000 : 1000);
         }
 
+        if (_endEnergy) _power.Energy.EndSession(); else _power.Energy.Save();
         _hw.Dispose();
         Log.Write("Motore arrestato, ventole restituite al BIOS");
     }

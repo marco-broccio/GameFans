@@ -378,6 +378,12 @@ input[type=range]::-webkit-slider-thumb {
 .eff-input::-webkit-inner-spin-button { opacity: 1; }
 .power-side { display: flex; gap: 12px; }
 .power-side .stat { min-width: 170px; }
+.energy { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 18px; }
+.energy .stat > small { display: flex; align-items: center; gap: 8px; }
+.energy .stat .btn { margin-left: auto; padding: 1px 8px; font-size: 11px; }
+.energy-opts { display: flex; gap: 20px; flex-wrap: wrap; margin-top: 10px; }
+.energy-opts .eff-input { width: 66px; }
+.empty-fans { display: flex; align-items: center; gap: 12px; margin-top: 14px; }
 .power-bar { display: flex; height: 14px; border-radius: 10px; overflow: hidden; margin: 20px 0 16px; background: rgba(255, 255, 255, .05); gap: 2px; }
 .power-bar i { display: block; flex: 1 1 0; min-width: 3px; transition: flex-grow 1s var(--ease); box-shadow: inset 0 0 8px rgba(255, 255, 255, .25); }
 .power-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 8px 24px; }

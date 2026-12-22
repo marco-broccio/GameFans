@@ -5,7 +5,8 @@ namespace GameFans.Core;
 
 public sealed record PowerItem(string Key, string Name, double Watts, bool Measured, string Detail);
 
-public sealed record PowerSnapshot(List<PowerItem> Items, double DcTotal, double WallEstimate, double PsuEfficiency, double SessionWh);
+public sealed record PowerSnapshot(List<PowerItem> Items, double DcTotal, double WallEstimate, double PsuEfficiency,
+    double SessionWh, double SessionSec, double TripWh, double TripSec);
 
 /// <summary>
 /// System power picture. CPU and GPU come from their sensors; the rest has no sensor on a
@@ -14,8 +15,7 @@ public sealed record PowerSnapshot(List<PowerItem> Items, double DcTotal, double
 public sealed class PowerEstimator
 {
     private readonly (int count, string type) _ram = DetectRam();
-    private double _sessionWh;
-    private DateTime _last = DateTime.UtcNow;
+    public EnergyMeter Energy { get; } = new();
 
     /// <summary>Idle and active watts published by the makers for specific drive models.</summary>
     private static readonly (string model, double idle, double active)[] KnownDrives =
@@ -100,13 +100,11 @@ public sealed class PowerEstimator
         var dc = items.Sum(i => i.Watts);
         var wall = dc / PsuEfficiency;
 
-        var now = DateTime.UtcNow;
-        var dt = (now - _last).TotalHours;
-        _last = now;
-        if (dt > 0 && dt < 0.01) _sessionWh += wall * dt;
+        Energy.Add(wall);
 
         return new PowerSnapshot(
             items.Select(i => i with { Watts = Math.Round(i.Watts, 1) }).ToList(),
-            Math.Round(dc, 1), Math.Round(wall, 1), PsuEfficiency, Math.Round(_sessionWh, 1));
+            Math.Round(dc, 1), Math.Round(wall, 1), PsuEfficiency,
+            Math.Round(Energy.SessionWh, 2), Math.Round(Energy.SessionSec), Math.Round(Energy.TripWh, 2), Math.Round(Energy.TripSec));
     }
 }

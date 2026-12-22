@@ -152,7 +152,9 @@ function frame(t) {
 requestAnimationFrame(frame);
 
 /* ================= state ================= */
-function visibleFans() { return (S.state?.fans ?? []).filter(f => !f.hidden); }
+/* A header that never gave a speed signal has (almost certainly) no fan on it: it is left out of the lists.
+   It is still driven as before, so a fan without the speed wire keeps being cooled. */
+function visibleFans() { return (S.state?.fans ?? []).filter(f => !f.hidden && f.hasTach); }
 function profileById(id) { return S.settings?.profiles.find(p => p.id === id); }
 function tempColor(t) { return t == null ? '#5b647d' : t < 60 ? '#00e5ff' : t < 75 ? '#3ddc97' : t < 85 ? '#ffb020' : '#ff4d5e'; }
 
@@ -168,9 +170,9 @@ function onState(st) {
   $('#activeReason').textContent = { game: 'In gioco · ' + st.active.profileName, test: 'Stress test', default: 'Desktop', failsafe: 'Protezione termica' }[st.active.reason] ?? '';
   $('#mbName').textContent = st.motherboard || '—';
 
-  const fansChanged = !prev || prev.fans.map(f => f.id + f.name + f.hidden + f.group).join() !== st.fans.map(f => f.id + f.name + f.hidden + f.group).join();
+  const fansChanged = !prev || prev.fans.map(f => f.id + f.name + f.hidden + f.group + f.hasTach).join() !== st.fans.map(f => f.id + f.name + f.hidden + f.group + f.hasTach).join();
   // The Fans page only needs a redraw when its list of channels changes: names, groups and visibility are already shown by its own controls.
-  const fanIdsChanged = !prev || prev.fans.map(f => f.id).join() !== st.fans.map(f => f.id).join();
+  const fanIdsChanged = !prev || prev.fans.map(f => f.id + f.hasTach).join() !== st.fans.map(f => f.id + f.hasTach).join();
   const activeChanged = !prev || prev.active.profileId !== st.active.profileId || prev.active.gameExe !== st.active.gameExe || prev.active.reason !== st.active.reason
     || prev.conflictGcc !== st.conflictGcc || prev.error !== st.error || prev.cpuSensorsOk !== st.cpuSensorsOk;
   if (S.page === 'dashboard' && (fansChanged || activeChanged || !$('#page-dashboard').childElementCount)) renderDashboard();
@@ -242,7 +244,7 @@ function renderDashboard() {
     : a.reason === 'test' ? `Profilo <b>${esc(a.profileName)}</b> applicato per la durata del test`
     : a.profileId === 'bios' ? 'Nessun gioco attivo · le ventole seguono le curve del BIOS'
     : `Nessun gioco attivo · profilo predefinito <b>${esc(a.profileName)}</b>`;
-  const ctrl = st.fans.filter(f => f.controlled).length;
+  const ctrl = st.fans.filter(f => f.controlled && f.hasTach).length;
 
   el.innerHTML = `
     ${S.app && S.app.driver === false ? `<div class="alert err" style="justify-content:space-between"><div><b>Driver PawnIO mancante.</b> Serve per comandare le ventole della scheda madre e per leggere temperatura, frequenza e potenza della CPU.</div>
@@ -304,12 +306,20 @@ function renderDashboard() {
         </div>
         <div class="power-side">
           <div class="stat"><small>Misurato dai sensori</small><b class="num" id="pwMeasured">—</b></div>
-          <div class="stat"><small>Energia da avvio app</small><b class="num" id="pwEnergy">—</b></div>
         </div>
+      </div>
+      <div class="energy">
+        <div class="stat"><small>Da quando hai acceso il PC</small><b class="num" id="enSession">—</b><small class="num" id="enSessionSub"></small></div>
+        <div class="stat"><small>Parziale <button class="btn small" id="enReset" title="Riparte da zero: utile prima di un benchmark o di una partita">Azzera</button></small><b class="num" id="enTrip">—</b><small class="num" id="enTripSub"></small></div>
+        <div class="stat"><small>Stima al mese</small><b class="num" id="enMonth">—</b><small class="num" id="enMonthSub"></small></div>
+      </div>
+      <div class="energy-opts fan-sub">
+        <label>Prezzo dell'energia <input type="number" id="enPrice" class="eff-input" min="0" max="5" step="0.01" value="${S.settings?.energyPrice ?? 0.3}"> €/kWh</label>
+        <label>PC acceso <input type="number" id="enHours" class="eff-input" min="0.5" max="24" step="0.5" value="${S.settings?.hoursPerDay ?? 4}"> ore al giorno</label>
       </div>
       <div class="power-bar" id="pwBar"></div>
       <div class="power-list" id="pwList"></div>
-      <p class="fan-sub" style="margin:14px 0 0">CPU e GPU sono letti dai sensori. Scheda madre, RAM, dischi e ventole non hanno sensori di potenza: i loro valori sono stime indicative, non misure: per i dischi riconosciuti si usano i consumi dichiarati dal produttore, per il resto valori tipici. Per il consumo reale serve un misuratore alla presa.</p>
+      <p class="fan-sub" style="margin:14px 0 0">CPU e GPU sono letti dai sensori. Scheda madre, RAM, dischi e ventole non hanno sensori di potenza: i loro valori sono stime indicative, non misure: per i dischi riconosciuti si usano i consumi dichiarati dal produttore, per il resto valori tipici. Per il consumo reale serve un misuratore alla presa. Energia e costi riguardano il solo PC, senza monitor, e contano il tempo in cui GameFans è aperto: con l'avvio insieme a Windows partono dall'accensione.</p>
     </div>`;
   liveUpdate();
 }
@@ -336,7 +346,7 @@ function updatePower() {
   if (document.activeElement !== eff) eff.value = Math.round(p.psuEfficiency * 100);
   const measured = p.items.filter(i => i.measured).reduce((a, i) => a + i.watts, 0);
   $('#pwMeasured').textContent = `${fmt(measured)} W · ${fmt(100 * measured / Math.max(1, p.dcTotal))}%`;
-  $('#pwEnergy').textContent = p.sessionWh >= 1000 ? fmt(p.sessionWh / 1000, 2) + ' kWh' : fmt(p.sessionWh) + ' Wh';
+  updateEnergy(p);
 
   const bar = $('#pwBar'), list = $('#pwList');
   // Build once, then only resize, so widths animate smoothly.
@@ -361,6 +371,39 @@ function updatePower() {
       $('.pw-mini i', row).style.width = (100 * i.watts / max) + '%';
     }
   }
+}
+
+const kwh = wh => fmt(wh / 1000, wh < 10000 ? 3 : 2) + ' kWh';
+const euro = v => v.toLocaleString('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: v > 0 && v < 1 ? 3 : 2 });
+const energyCost = wh => euro(wh / 1000 * (S.settings?.energyPrice ?? 0.3));
+const duration = s => s < 60 ? Math.floor(s) + ' s' : s < 3600 ? Math.floor(s / 60) + ' min' : `${Math.floor(s / 3600)} h ${Math.floor(s % 3600 / 60)} min`;
+
+function updateEnergy(p) {
+  for (const [id, key, min, max] of [['#enPrice', 'energyPrice', 0, 5], ['#enHours', 'hoursPerDay', 0.5, 24]]) {
+    const input = $(id);
+    if (input.dataset.bound) continue;
+    input.dataset.bound = '1';
+    input.addEventListener('change', () => {
+      const v = parseFloat(input.value);
+      if (Number.isFinite(v)) sendOptions({ [key]: Math.max(min, Math.min(max, v)) });
+      input.value = S.settings[key];
+      if (S.state?.power) updateEnergy(S.state.power);
+    });
+  }
+  const reset = $('#enReset');
+  if (!reset.dataset.bound) {
+    reset.dataset.bound = '1';
+    reset.addEventListener('click', () => api.send('resetEnergy'));
+  }
+  for (const [id, wh, sec] of [['#enSession', p.sessionWh, p.sessionSec], ['#enTrip', p.tripWh, p.tripSec]]) {
+    $(id).textContent = kwh(wh);
+    $(id + 'Sub').textContent = `${energyCost(wh)} · ${duration(sec)} misurati`;
+  }
+  // Average since power-on; in the first minute the current draw is a better guide than a handful of readings.
+  const avg = p.sessionSec >= 60 ? p.sessionWh * 3600 / p.sessionSec : p.wallEstimate;
+  const month = avg * (S.settings?.hoursPerDay ?? 4) * 30;
+  $('#enMonth').textContent = energyCost(month);
+  $('#enMonthSub').textContent = `${fmt(month / 1000, 1)} kWh · media ${fmt(avg)} W`;
 }
 
 function gaugeCard(key, label, name, l1, l2) {
@@ -459,9 +502,11 @@ function sendFan(id, change) {
 function renderFans() {
   const el = $('#page-fans'), st = S.state;
   if (!st) { el.innerHTML = '<div class="spinner"></div>'; return; }
+  const empty = st.fans.filter(f => !f.hasTach).length;
+  const list = S.showEmptyFans ? st.fans : st.fans.filter(f => f.hasTach);
   el.innerHTML = `
     <div class="head"><div><h1>Ventole</h1><p class="subtitle">Rinomina i canali, assegnali a un gruppo e usa <b>Identifica</b> per capire quale ventola è collegata a ogni header.</p></div></div>
-    <div class="fan-list">${st.fans.map((f, i) => `
+    <div class="fan-list">${list.map((f, i) => `
       <div class="glass fan-row reveal ${f.hidden ? 'hiddenfan' : ''}" style="animation-delay:${i * .03}s">
         <div class="fan-svg">${fanSvg(f.id)}</div>
         <div>
@@ -475,7 +520,10 @@ function renderFans() {
         ${f.controllable ? `<button class="btn small" data-identify="${esc(f.id)}">${ICONS.bolt}Identifica</button>` : '<span></span>'}
         <label class="switch" title="Mostra nella dashboard"><input type="checkbox" data-hide="${esc(f.id)}" ${f.hidden ? '' : 'checked'}><span></span></label>
       </div>`).join('')}
-    </div>`;
+    </div>
+    ${empty ? `<div class="empty-fans"><span class="fan-sub">${empty === 1 ? '1 header senza ventola' : empty + ' header senza ventole'} (nessun segnale di velocità)${S.showEmptyFans ? '' : empty === 1 ? ', nascosto' : ', nascosti'}.</span>
+      <button class="btn small" id="emptyFans">${S.showEmptyFans ? 'Nascondi' : 'Mostra'}</button></div>` : ''}`;
+  $('#emptyFans')?.addEventListener('click', () => { S.showEmptyFans = !S.showEmptyFans; renderFans(); });
   $$('[data-label]', el).forEach(i => i.addEventListener('change', () => sendFan(i.dataset.label, { label: i.value.trim() })));
   $$('[data-group]', el).forEach(s => s.addEventListener('change', () => sendFan(s.dataset.group, { group: s.value })));
   $$('[data-hide]', el).forEach(c => c.addEventListener('change', () => {
@@ -575,7 +623,7 @@ function renderEditor() {
     <div class="targets">
       ${Object.entries(GROUPS).map(([k, v]) => tgt('g:' + k, 'Gruppo ' + v, modeName(d.groups?.[k]) + groupRpm(k))).join('')}
       ${fans.length ? '<div class="targets-label">Personalizza singola ventola</div>' : ''}
-      ${fans.filter(f => !f.hidden && f.controllable).map(f => tgt('f:' + f.id, f.name, d.fans?.[f.id] ? modeName(d.fans[f.id]) : 'eredita', true, f.id)).join('')}
+      ${fans.filter(f => !f.hidden && f.controllable && f.hasTach).map(f => tgt('f:' + f.id, f.name, d.fans?.[f.id] ? modeName(d.fans[f.id]) : 'eredita', true, f.id)).join('')}
     </div>
     <div id="ruleBox"></div>`}
     <div class="editor-foot">
@@ -1445,6 +1493,7 @@ function updateStress() {
     row(t.running ? 'In corso' : esc(t.message), `${clock(t.elapsedSec)} / ${clock(t.durationSec)}`)
     + `<div class="progress"><i style="width:${Math.min(100, 100 * t.elapsedSec / t.durationSec)}%"></i></div>`
     + (t.profileName ? row('Profilo testato', esc(t.profileName)) : '')
+    + row('Energia consumata dal test', kwh(t.energyWh), `${energyCost(t.energyWh)} · stima alla presa`)
     + (t.failsafeHit ? '<p class="fan-sub">Soglia critica superata: le ventole sono andate al 100%, quindi i valori non riflettono solo il profilo.</p>' : '')
     + stressChart(t)
     + (t.cpu ? part('CPU', `${t.cpuThreads} thread · errori di calcolo: ${t.cpuErrors}`, t.cpuStats, S.settings.failsafeCpu) : '')
@@ -1851,7 +1900,7 @@ const Mock = {
   start() {
     this.settings = {
       version: 1, defaultProfileId: 'bios', startWithWindows: false, minimizeToTray: true, autoUpdate: true, notifications: true, gameSaver: true,
-      rampUpPerSec: 10, rampDownPerSec: 3, failsafeCpu: 95, failsafeGpu: 87, gameExitDelaySec: 15, fanLabels: {}, fanGroups: {}, hiddenFans: [],
+      psuEfficiency: 90, energyPrice: 0.3, hoursPerDay: 4, rampUpPerSec: 10, rampDownPerSec: 3, failsafeCpu: 95, failsafeGpu: 87, gameExitDelaySec: 15, fanLabels: {}, fanGroups: {}, hiddenFans: [],
       rgb: { enabled: true, sync: false, zones: [
         { id: 'argb1', mode: 'rainbow', color: '#00E5FF', color2: '#FF2E88', brightness: 100, speed: 5, ledCount: 30, tempSource: 'cpu' },
         { id: 'argb2', mode: 'comet', color: '#FF2E88', color2: '#8B5CFF', brightness: 90, speed: 6, ledCount: 24, tempSource: 'cpu' },
@@ -1916,7 +1965,7 @@ const Mock = {
         ];
         const dc = items.reduce((a, i) => a + i.watts, 0);
         const eff = (this.settings.psuEfficiency ?? 90) / 100;
-        return { items, dcTotal: dc, wallEstimate: dc / eff, psuEfficiency: eff, sessionWh: this.t * 0.1 };
+        return { items, dcTotal: dc, wallEstimate: dc / eff, psuEfficiency: eff, sessionWh: this.t * 0.1, sessionSec: this.t, tripWh: (this.t - (this.tripFrom ?? 0)) * 0.1, tripSec: this.t - (this.tripFrom ?? 0) };
       })(),
     } });
     this.fpsMin = g ? Math.min(this.fpsMin ?? 999, 128 + Math.round(Math.random() * 14)) : null;
@@ -1930,6 +1979,7 @@ const Mock = {
       case 'deleteProfile': s.profiles = s.profiles.filter(p => p.id !== m.id); break;
       case 'setDefaultProfile': s.defaultProfileId = m.id; break;
       case 'saveGames': s.games = clone(m.games); break;
+      case 'resetEnergy': this.tripFrom = this.t; break;
       case 'setFan': if (m.label != null) s.fanLabels[m.id] = m.label; if (m.group) s.fanGroups[m.id] = m.group; if (m.hidden != null) { s.hiddenFans = s.hiddenFans.filter(x => x !== m.id); if (m.hidden) s.hiddenFans.push(m.id); } break;
       case 'setOptions': Object.assign(s, m.options); break;
       case 'setOverlay': Object.assign(s.overlay, m.options); delete s.overlay.resetPosition; break;
