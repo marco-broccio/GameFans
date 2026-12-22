@@ -37,7 +37,12 @@ internal static class Program
             return;
         }
 
-        AppDomain.CurrentDomain.UnhandledException += (_, e) => Log.Write("CRASH: " + e.ExceptionObject);
+        AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+        {
+            ScreenBlackout.RestorePointer();
+            Log.Write("CRASH: " + e.ExceptionObject);
+        };
+        ScreenBlackout.RestorePointer();   // in case the app was killed while the screen was black
         Application.ThreadException += (_, e) => Log.Write("UI error: " + e.Exception);
 
         ApplicationConfiguration.Initialize();

@@ -1,5 +1,7 @@
 ## Novità
 
+- **Via anche la freccia del mouse**: a schermo nero il puntatore bianco non resta più acceso, nemmeno dopo Win+L
+
 - **Lo schermo nero ora è davvero nero**: la protezione OLED restava ferma alla luminosità ridotta anche quando doveva annerire lo schermo
 
 - **Win+L spegne subito**: bloccando Windows gli schermi diventano neri all'istante, anche con un gioco aperto o un volante collegato

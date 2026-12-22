@@ -918,6 +918,7 @@ public sealed partial class MainForm : Form
         Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         RemoveCovers();
         ScreenBlackout.Set(false);
+        ScreenBlackout.HidePointer(false);
         RestoreBrightnessNow();
         LightSensor.Close();
         _stress.Dispose();

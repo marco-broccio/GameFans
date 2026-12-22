@@ -28,6 +28,7 @@ public sealed partial class MainForm
         if (stage == OledStage.Active || _oled.Locked) RemoveCovers();
         else if (OledGuard.ExclusiveFullscreen()) RemoveCovers();   // only the standby stage applies
         else UpdateCovers(cfg, stage);
+        ScreenBlackout.HidePointer(ScreenBlackout.Active || stage >= OledStage.Black && _covers.Count > 0);
 
         if (stage != before)
         {
