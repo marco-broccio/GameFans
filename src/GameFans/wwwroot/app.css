@@ -120,9 +120,10 @@ main { position: relative; z-index: 1; flex: 1; overflow: hidden; }
 
 h1 { font-family: "Segoe UI Variable Display", "Segoe UI", sans-serif; font-size: 28px; font-weight: 600; margin: 0 0 4px; letter-spacing: -.3px; }
 .subtitle { color: var(--muted); margin: 0 0 24px; }
-.head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+.head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+.head > div:first-child { flex: 1 1 360px; }
 .head .subtitle { margin: 0; }
-.head > .row { flex: none; flex-wrap: nowrap; }
+.head > .row { flex: none; flex-wrap: wrap; max-width: 100%; }
 h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 1.4px; color: var(--muted); font-weight: 600; margin: 28px 0 12px; }
 
 .glass {

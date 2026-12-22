@@ -1,5 +1,7 @@
 ## Novità
 
+- **Giochi e programmi**: la pagina Giochi ha cambiato nome, e i pulsanti in alto non vengono più tagliati nelle finestre strette
+
 - **Consumi in kWh e costo**: nella dashboard, quanta energia ha usato il PC da quando l'hai acceso, quanto costa e la stima di spesa al mese. Il parziale si azzera quando vuoi, e lo stress test mostra l'energia consumata. Il prezzo del kWh e le ore al giorno si impostano sotto i contatori
 
 - **Niente più ventole fantasma**: gli header senza ventole collegate non compaiono in dashboard, profili e stress test; nella pagina Ventole si possono mostrare con un clic
