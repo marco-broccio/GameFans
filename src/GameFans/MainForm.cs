@@ -108,6 +108,7 @@ public sealed partial class MainForm : Form
         _oledTimer.Tick += (_, _) => OledTick();
         _oledTimer.Start();
         Microsoft.Win32.SystemEvents.SessionSwitch += OnSessionSwitch;
+        Microsoft.Win32.SystemEvents.PowerModeChanged += OnPowerModeChanged;
         QueueBrightness(MonitorBrightness.Restore);   // left low if the app was closed while locked
         _scheduleTimer.Tick += (_, _) => ScheduleTick();
         _scheduleTimer.Start();
@@ -359,6 +360,7 @@ public sealed partial class MainForm : Form
         if (_exiting || !_updater.HasPending || !_store.Current.AutoUpdate || !_updater.AutoApplyAllowed || _stress.Running) return;
         var a = _lastActive;
         if (a == null || a.Reason is "game" or "failsafe") return;
+        if (_oled.Locked) return;   // the new instance wouldn't know, and the screen would light up again
         var userInWindow = Visible && WindowState != FormWindowState.Minimized && ActiveForm == this;
         if (userInWindow) return;
 
@@ -913,7 +915,9 @@ public sealed partial class MainForm : Form
         _oledTimer.Stop();
         _scheduleTimer.Stop();
         Microsoft.Win32.SystemEvents.SessionSwitch -= OnSessionSwitch;
+        Microsoft.Win32.SystemEvents.PowerModeChanged -= OnPowerModeChanged;
         RemoveCovers();
+        ScreenBlackout.Set(false);
         RestoreBrightnessNow();
         LightSensor.Close();
         _stress.Dispose();

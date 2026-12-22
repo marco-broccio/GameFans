@@ -1,5 +1,9 @@
 ## Novità
 
+- **Lo schermo nero ora è davvero nero**: la protezione OLED restava ferma alla luminosità ridotta anche quando doveva annerire lo schermo
+
+- **Win+L spegne subito**: bloccando Windows gli schermi diventano neri all'istante, anche con un gioco aperto o un volante collegato
+
 - **Overlay più leggibile**: GPU, CPU e FPS hanno ognuno la sua fascia colorata, e le scritte sono più grandi e nitide
 
 - **Giochi e App**: nuovo nome per la pagina Giochi

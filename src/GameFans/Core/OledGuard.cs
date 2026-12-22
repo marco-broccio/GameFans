@@ -12,8 +12,11 @@ public sealed class OledGuard
 {
     // After "black screen now" the mouse being let go doesn't count.
     private static readonly TimeSpan ForceGrace = TimeSpan.FromSeconds(2);
-    // On the lock screen: long enough to type a password without the monitor going off in between.
-    public static readonly TimeSpan LockedDelay = TimeSpan.FromSeconds(10);
+    // On the lock screen: how long the picture comes back to type the password.
+    private static readonly TimeSpan RevealTime = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan ResumeRevealTime = TimeSpan.FromSeconds(60);
+    // Input after this much silence is a person; without silence it's a device that reports all the time.
+    private static readonly TimeSpan InputSilence = TimeSpan.FromSeconds(3);
 
     private readonly ControllerWatcher _controllers = new();
     private DateTime? _forcedAt;
@@ -21,6 +24,9 @@ public sealed class OledGuard
     private DateTime _controllerAt = DateTime.UtcNow;
     private DateTime _busyAt = DateTime.UtcNow;
     private DateTime? _lockedAt;
+    private DateTime _revealUntil;
+    private uint _lastInputTick;
+    private DateTime _lastInputTickAt;
 
     public OledStage Stage { get; private set; }
     /// <summary>True when the last return was caused by a game controller, which doesn't wake a monitor by itself.</summary>
@@ -31,14 +37,20 @@ public sealed class OledGuard
 
     /// <summary>
     /// Windows was locked (Win+L) or unlocked. While locked the stage goes to <see cref="OledStage.Off"/>
-    /// after a few seconds: nothing can be drawn over the lock screen, so the brightness is lowered.
+    /// at once, except for a while after someone uses the mouse or keyboard, or the PC wakes from sleep.
     /// </summary>
     public void SetLocked(bool locked)
     {
         _lockedAt = locked ? DateTime.UtcNow : null;
         _forcedAt = null;
         _busyAt = DateTime.UtcNow;
+        _lastInputTick = LastInputTick();
+        _lastInputTickAt = DateTime.UtcNow;
+        if (!locked) _revealUntil = default;
     }
+
+    /// <summary>The PC woke from sleep: whoever did it needs to see the lock screen.</summary>
+    public void NoteResume() => _revealUntil = DateTime.UtcNow + ResumeRevealTime;
 
     public bool Locked => _lockedAt != null;
 
@@ -52,10 +64,13 @@ public sealed class OledGuard
         var inputIdle = Min(now - _inputAt, now - _controllerAt);
 
         // Locking means leaving: it wins over videos, games and controllers. Only the time since the lock counts:
-        // a wheel or pad that keeps reporting (a game running) must not keep the screen on, and the lock screen's
-        // keyboard and mouse are not visible to us anyway.
+        // a wheel or pad that keeps reporting (a game running) must not keep the screen on.
         if (_lockedAt is { } locked && cfg.Enabled)
-            return Set(now - locked >= LockedDelay ? OledStage.Off : OledStage.Active, controller);
+        {
+            // Letting go of Win+L is input too.
+            if (LockScreenInput(now) && now - locked > ForceGrace) _revealUntil = now + RevealTime;
+            return Set(now < _revealUntil ? OledStage.Active : OledStage.Off, false);
+        }
 
         if (_forcedAt is { } at)
         {
@@ -68,6 +83,20 @@ public sealed class OledGuard
         if (busy) _busyAt = now;
         var idle = Min(inputIdle, now - _busyAt);
         return Set(cfg.Enabled ? Decide(cfg, idle, inGame) : OledStage.Active, controller);
+    }
+
+    /// <summary>
+    /// The lock screen's keyboard and mouse don't reach our window, only the time of the last input does.
+    /// With a wheel that reports all the time that is useless, and the screen stays black until the unlock.
+    /// </summary>
+    private bool LockScreenInput(DateTime now)
+    {
+        var tick = LastInputTick();
+        if (tick == _lastInputTick) return false;
+        var silence = now - _lastInputTickAt;
+        _lastInputTick = tick;
+        _lastInputTickAt = now;
+        return silence >= InputSilence;
     }
 
     private OledStage Set(OledStage stage, bool controller)
@@ -116,6 +145,12 @@ public sealed class OledGuard
     /// <summary>The mouse or the keyboard was just used.</summary>
     public void NoteInput() => _inputAt = DateTime.UtcNow;
 
+    private static uint LastInputTick()
+    {
+        var info = new LASTINPUTINFO { Size = (uint)Marshal.SizeOf<LASTINPUTINFO>() };
+        return GetLastInputInfo(ref info) ? info.Time : 0;
+    }
+
     /// <summary>True while a player or browser asks Windows to keep the display on (video, presentation).</summary>
     public static bool DisplayRequired()
     {
@@ -133,6 +168,8 @@ public sealed class OledGuard
     }
 
     [StructLayout(LayoutKind.Sequential)] private struct RAWINPUTDEVICE { public ushort UsagePage, Usage; public uint Flags; public IntPtr Target; }
+    [StructLayout(LayoutKind.Sequential)] private struct LASTINPUTINFO { public uint Size, Time; }
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LASTINPUTINFO info);
     [DllImport("user32.dll")] private static extern bool RegisterRawInputDevices(RAWINPUTDEVICE[] devices, uint count, uint size);
     [DllImport("powrprof.dll")] private static extern int CallNtPowerInformation(int level, IntPtr input, int inputSize, out uint output, int outputSize);
     [DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int state);

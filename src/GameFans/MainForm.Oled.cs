@@ -23,6 +23,8 @@ public sealed partial class MainForm
         var playing = cfg.NeverInGame && GameRunning();
         var stage = _oled.Update(cfg, linked || AutoGameDetected, video || playing);
 
+        // Before removing the covers, or the desktop would show for a moment.
+        var filtered = ScreenBlackout.Set(_oled.Locked && stage == OledStage.Off && ProtectedScreens(cfg).Any());
         if (stage == OledStage.Active || _oled.Locked) RemoveCovers();
         else if (OledGuard.ExclusiveFullscreen()) RemoveCovers();   // only the standby stage applies
         else UpdateCovers(cfg, stage);
@@ -32,15 +34,15 @@ public sealed partial class MainForm
             Log.Write($"Protezione OLED: {before} → {stage}");
             if (stage == OledStage.Off && ProtectedScreens(cfg).Any())
             {
-                // On the lock screen nothing can be drawn, so only the brightness goes down. No standby there:
-                // devices that report all the time undo it at once, and the screen flashes black and back.
-                // Without such devices Windows turns the lock screen off by itself.
-                if (_oled.Locked)
+                // No standby on the lock screen: devices that report all the time undo it at once, and the screen
+                // flashes. The black filter is enough; if Windows refuses it, at least the brightness goes down.
+                if (!_oled.Locked) SetMonitorsOff();
+                else if (!filtered)
                 {
+                    Log.Write("Protezione OLED: filtro nero non disponibile, abbasso la luminosità");
                     var names = ProtectedScreens(cfg).Select(s => s.DeviceName).ToList();
                     QueueBrightness(() => MonitorBrightness.Dim(names));
                 }
-                else SetMonitorsOff();
             }
             if (_oled.WokenByController && before == OledStage.Off) WakeMonitors();
             // Come back quickly when covered, otherwise once a second is plenty.
@@ -64,6 +66,16 @@ public sealed partial class MainForm
                 QueueBrightness(MonitorBrightness.Restore);
                 ReapplySchedule();   // the time may have changed while locked
             }
+            OledTick();
+        });
+    }
+
+    private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)
+    {
+        if (e.Mode != PowerModes.Resume) return;
+        Ui(() =>
+        {
+            _oled.NoteResume();
             OledTick();
         });
     }

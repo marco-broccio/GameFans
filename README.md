@@ -19,7 +19,7 @@
 - Giochi importabili da Steam, dai processi aperti o scegliendo il file .exe, con priorità tra più giochi
 - Pulsante "Identifica" per scoprire quale header comanda quale ventola
 - **Ottimizzazione**: una scansione trova quello che toglie FPS o aggiunge ritardo (frequenza del monitor, accelerazione del mouse, impostazioni di Windows, RAM senza XMP/EXPO, giochi su hard disk, programmi in background); le correzioni automatiche si possono annullare. Misura anche la **latenza DPC** e indica quale driver causa microscatti e audio che gracchia
-- **Protezione OLED**: quando ti allontani oscura lo schermo, poi lo rende nero e mette il monitor in standby; riconosce mouse, tastiera, controller e volanti, non interviene durante giochi e video, e bloccando il PC con **Win+L** dopo pochi secondi la luminosità dei monitor va a zero (via DDC/CI)
+- **Protezione OLED**: quando ti allontani oscura lo schermo, poi lo rende nero e mette il monitor in standby; riconosce mouse, tastiera, controller e volanti, non interviene durante giochi e video, e bloccando il PC con **Win+L** gli schermi diventano subito neri
 - **Luminosità a orario**: i monitor che supportano DDC/CI diventano più tenui la sera, con un passaggio graduale e valori diversi per ogni schermo; con un sensore USB Yocto-Light seguono invece la luce della stanza
 - Icona nell'area di notifica, avvio con Windows senza richiesta UAC, notifiche
 - **Aggiornamenti automatici** da GitHub Releases (Velopack)
