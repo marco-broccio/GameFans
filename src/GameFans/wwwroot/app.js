@@ -266,7 +266,7 @@ function renderDashboard() {
       </div>
       <div class="hero-side">
         <span class="badge ${ctrl ? 'live' : ''}">${ctrl ? ctrl + ' ventole controllate' : 'Controllo BIOS'}</span>
-        <button class="btn small" onclick="go('${a.reason === 'game' ? 'games' : 'profiles'}')">${a.reason === 'game' ? 'Gestisci giochi e programmi' : 'Modifica profili'}</button>
+        <button class="btn small" onclick="go('${a.reason === 'game' ? 'games' : 'profiles'}')">${a.reason === 'game' ? 'Gestisci giochi e App' : 'Modifica profili'}</button>
       </div>
     </div>
     <div class="dash-grid">
@@ -843,7 +843,7 @@ function renderGames() {
   const running = new Set((S.state?.runningGames ?? []).map(x => x.toLowerCase()));
   el.innerHTML = `
     <div class="head">
-      <div><h1>Giochi e programmi</h1><p class="subtitle">Quando uno di questi giochi o programmi è in esecuzione, GameFans attiva il suo profilo. All'uscita torna al profilo desktop.</p></div>
+      <div><h1>Giochi e App</h1><p class="subtitle">Quando uno di questi giochi o App è in esecuzione, GameFans attiva il suo profilo. All'uscita torna al profilo desktop.</p></div>
       <div class="row">
         <button class="btn" id="addSteam">${ICONS.steam}Scansiona Steam</button>
         <button class="btn" id="addRunning">${ICONS.win}Dai processi aperti</button>
@@ -872,7 +872,7 @@ function renderGames() {
           </div>
         </div>
       </div>`).join('')}</div>`
-    : `<div class="glass empty reveal">${ICONS.game}<h3>Nessun gioco o programma collegato</h3><p>Aggiungili da Steam, dai processi aperti o scegliendo il file .exe.</p></div>`}`;
+    : `<div class="glass empty reveal">${ICONS.game}<h3>Nessun gioco o App collegati</h3><p>Aggiungili da Steam, dai processi aperti o scegliendo il file .exe.</p></div>`}`;
 
   const games = () => clone(S.settings.games);
   $$('[data-gprof]', el).forEach(x => x.addEventListener('change', () => { const g = games(); g[+x.dataset.gprof].profileId = x.value; saveGames(g); }));
@@ -1420,7 +1420,7 @@ function updateOverlayStatus() {
   if (status) status.innerHTML = !o.enabled ? 'Overlay disattivato'
     : f?.error ? `<span style="color:var(--red)">Misura FPS non disponibile: ${esc(f.error)}</span>`
     : f?.process ? `Misuro gli FPS di <b>${esc(f.process)}</b> · overlay ${f.shown ? 'visibile'
-      : o.onlyInGame && !f.linked ? `nascosto: comparirà quando ${esc(f.process)} è a schermo intero, oppure aggiungilo nella pagina Giochi e programmi`
+      : o.onlyInGame && !f.linked ? `nascosto: comparirà quando ${esc(f.process)} è a schermo intero, oppure aggiungilo nella pagina Giochi e App`
       : 'nascosto'}`
     : o.onlyInGame ? "In attesa di un gioco DirectX… l'overlay comparirà quando parte un gioco a schermo intero o collegato"
     : `Overlay ${f?.shown ? 'visibile' : 'in avvio'} · gli FPS compariranno quando parte un gioco DirectX`;
@@ -1540,7 +1540,7 @@ function renderOled() {
         <h3>Monitor da proteggere</h3>
         ${(S.screens ?? []).map(m => `<div class="set-row"><div>${esc(m.name)}<small>${esc(m.size)}</small></div><label class="switch"><input type="checkbox" data-screen="${esc(m.id)}" ${o.excludedScreens.includes(m.id) ? '' : 'checked'}><span></span></label></div>`).join('')}
         <div class="set-row"><div>Mi allontano<small>Premi <b>Win+L</b>: dopo 10 secondi la luminosità va a zero (se il monitor lo permette), anche con un gioco aperto. Allo sblocco torna com'era</small></div><button class="btn small" id="oledNow">Schermo nero ora</button></div>
-        <p class="fan-sub" style="margin:12px 0 0">Mentre guardi un video non interviene. Collega i tuoi giochi nella pagina Giochi e programmi perché vengano riconosciuti. Nei giochi a schermo intero esclusivo funziona solo lo standby. La protezione riduce il rischio di burn-in, ma non ripara quello già presente.</p>
+        <p class="fan-sub" style="margin:12px 0 0">Mentre guardi un video non interviene. Collega i tuoi giochi nella pagina Giochi e App perché vengano riconosciuti. Nei giochi a schermo intero esclusivo funziona solo lo standby. La protezione riduce il rischio di burn-in, ma non ripara quello già presente.</p>
       </div>
     </div>`;
   $('#oledOn').addEventListener('change', e => sendOled({ enabled: e.target.checked }));

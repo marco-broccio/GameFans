@@ -1,5 +1,9 @@
 ## Novità
 
+- **Overlay più leggibile**: GPU, CPU e FPS hanno ognuno la sua fascia colorata, e le scritte sono più grandi e nitide
+
+- **Giochi e App**: nuovo nome per la pagina Giochi
+
 - **Giochi e programmi**: la pagina Giochi ha cambiato nome, e i pulsanti in alto non vengono più tagliati nelle finestre strette
 
 - **Consumi in kWh e costo**: nella dashboard, quanta energia ha usato il PC da quando l'hai acceso, quanto costa e la stima di spesa al mese. Il parziale si azzera quando vuoi, e lo stress test mostra l'energia consumata. Il prezzo del kWh e le ore al giorno si impostano sotto i contatori

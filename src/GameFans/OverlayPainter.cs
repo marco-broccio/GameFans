@@ -40,7 +40,7 @@ public sealed record OverlayData
 /// </summary>
 public static class OverlayPainter
 {
-    private sealed record Val(string Text, string Template, string Unit, Color Color, bool Glow = false);
+    private sealed record Val(string Text, string Template, string Unit, Color Color);
     private sealed record Item(string Label, List<Val> Values, bool Bracket = false);
     private sealed record Section(string Short, string Title, Color Accent, List<Item> Items);
 
@@ -85,7 +85,7 @@ public static class OverlayPainter
     {
         var gpu = new List<Item>();
         if (c.ShowGpuLoad) gpu.Add(new("Utilizzo", new() { new(N(d.GpuLoad), "100", "%", White) }));
-        if (c.ShowGpuTemp) gpu.Add(new("Temperatura", new() { new(N(d.GpuTemp), "88", "°", TempColor(d.GpuTemp), true) }));
+        if (c.ShowGpuTemp) gpu.Add(new("Temperatura", new() { new(N(d.GpuTemp), "88", "°", TempColor(d.GpuTemp)) }));
         if (c.ShowVram) gpu.Add(new("VRAM", new() { new(N(d.VramUsedMb), "88888", "MB", White) }));
         if (c.ShowGpuClock) gpu.Add(new("Frequenza", new() { new(N(d.GpuClock), "8888", "MHz", White) }));
         if (c.ShowGpuMemClock) gpu.Add(new("Freq. memoria", new() { new(N(d.GpuMemClock), "88888", "MHz", White) }));
@@ -100,7 +100,7 @@ public static class OverlayPainter
 
         var cpu = new List<Item>();
         if (c.ShowCpuLoad) cpu.Add(new("Utilizzo", new() { new(N(d.CpuLoad), "100", "%", White) }));
-        if (c.ShowCpuTemp) cpu.Add(new("Temperatura", new() { new(N(d.CpuTemp), "88", "°", TempColor(d.CpuTemp), true) }));
+        if (c.ShowCpuTemp) cpu.Add(new("Temperatura", new() { new(N(d.CpuTemp), "88", "°", TempColor(d.CpuTemp)) }));
         if (c.ShowCpuClock) cpu.Add(new("Frequenza", new() { new(N(d.CpuClock), "8888", "MHz", White) }));
         if (c.ShowCpuPower) cpu.Add(new("Potenza", new() { new(N(d.CpuPowerW, 1), "888.8", "W", White) }));
         if (c.ShowRam) cpu.Add(new("RAM", new() { new(N(d.RamUsedGb, 1), "88.8", "GB", White) }));
@@ -109,8 +109,8 @@ public static class OverlayPainter
         var fps = new List<Item>();
         if (c.ShowFps)
             fps.Add(c.ShowFpsMin
-                ? new("FPS", new() { new(N(d.Fps), "888", "", White, true), new(N(d.FpsMin), "888", "", Amber, true) }, Bracket: true)
-                : new("FPS", new() { new(N(d.Fps), "888", "", White, true) }));
+                ? new("FPS", new() { new(N(d.Fps), "888", "", White), new(N(d.FpsMin), "888", "", Amber) }, Bracket: true)
+                : new("FPS", new() { new(N(d.Fps), "888", "", White) }));
         if (c.ShowFrameTime) fps.Add(new("Frametime", new() { new(N(d.FrameTimeMs, 1), "88.8", "ms", White) }));
 
         var list = new List<Section>();
@@ -155,17 +155,19 @@ public static class OverlayPainter
         var sections = Build(c, d);
         if (IsPanel(c)) DrawPanelLayout(g, c, d, sections, body);
         else DrawRowLayout(g, c, d, sections, body);
+        DrawBorder(g, c, body);
         return bmp;
     }
 
     // ---------- background ----------
+
+    private static float Radius(RectangleF body) => Math.Min(Math.Min(body.Height, body.Width) / 2f, 12f);
 
     private static RectangleF DrawPanel(Graphics g, OverlaySettings c, int width, int height)
     {
         var depth = Math.Clamp(c.Depth, 0, 100) / 100.0;
         var shadow = Shadow(c);
         var body = new RectangleF(1, 1, width - 2 - shadow, height - 2 - shadow);
-        var radius = Math.Min(Math.Min(body.Height, body.Width) / 2f, 14f);
 
         if (depth <= 0.01)
         {
@@ -177,21 +179,41 @@ public static class OverlayPainter
 
         for (var i = shadow; i >= 1; i--)
         {
-            using var sp = RoundRect(new RectangleF(body.X + i, body.Y + i, body.Width, body.Height), radius);
+            using var sp = RoundRect(new RectangleF(body.X + i, body.Y + i, body.Width, body.Height), Radius(body));
             using var sb = new SolidBrush(Color.FromArgb((int)(18 * depth), 0, 0, 0));
             g.FillPath(sb, sp);
         }
-        using var path = RoundRect(body, radius);
-        using (var fill = new LinearGradientBrush(body, Color.FromArgb((int)(60 + 170 * depth), 26, 30, 48),
-                   Color.FromArgb((int)(60 + 180 * depth), 10, 12, 22), LinearGradientMode.Vertical))
-            g.FillPath(fill, path);
-        using (var borderBrush = new LinearGradientBrush(body, Color.FromArgb((int)(60 + 170 * depth), 0, 229, 255),
-                   Color.FromArgb((int)(60 + 170 * depth), 255, 46, 136), LinearGradientMode.Horizontal))
-        using (var border = new Pen(borderBrush, 1.4f))
-            g.DrawPath(border, path);
-        using (var hl = new Pen(Color.FromArgb((int)(50 * depth), 255, 255, 255), 1f))
-            g.DrawLine(hl, body.X + radius, body.Y + 1.5f, body.Right - radius, body.Y + 1.5f);
+        using var path = RoundRect(body, Radius(body));
+        using var fill = new SolidBrush(Color.FromArgb((int)(60 + 180 * depth), 16, 19, 31));
+        g.FillPath(fill, path);
         return body;
+    }
+
+    private static void DrawBorder(Graphics g, OverlaySettings c, RectangleF body)
+    {
+        var depth = Math.Clamp(c.Depth, 0, 100) / 100.0;
+        if (depth <= 0.01) return;
+        using var path = RoundRect(body, Radius(body));
+        using var border = new Pen(Color.FromArgb((int)(60 + 180 * depth), 58, 66, 102), 2f);
+        g.DrawPath(border, path);
+    }
+
+    /// <summary>Tints a section's area with its color and underlines it, following the rounded corners.</summary>
+    private static void DrawBand(Graphics g, OverlaySettings c, RectangleF body, RectangleF band, Color accent)
+    {
+        var depth = Math.Clamp(c.Depth, 0, 100) / 100.0;
+        if (depth <= 0.01) return;
+        // Whole pixels: the edges between sections must stay sharp.
+        var r = Rectangle.FromLTRB((int)MathF.Round(band.Left), (int)MathF.Round(band.Top), (int)MathF.Round(band.Right), (int)MathF.Round(band.Bottom));
+        var line = Math.Clamp((int)MathF.Round(c.Height * 0.08f), 2, 6);
+        using var path = RoundRect(body, Radius(body));
+        using var tint = new SolidBrush(Color.FromArgb((int)(20 + 20 * depth), accent));
+        using var solid = new SolidBrush(accent);
+        g.SetClip(r);
+        g.FillPath(tint, path);
+        g.SetClip(new Rectangle(r.Left, r.Bottom - line, r.Width, line));
+        g.FillPath(solid, path);
+        g.ResetClip();
     }
 
     // ---------- text helpers ----------
@@ -209,26 +231,22 @@ public static class OverlayPainter
     /// <summary>Top of the text box for a font so that its baseline sits at <paramref name="baseline"/>.</summary>
     private static float TopFor(Font f, float baseline) => baseline - f.Size * 0.87f;
 
-    private static void Text(Graphics g, string s, Font f, Color color, float x, float y, bool glow, bool outline)
+    private static void Text(Graphics g, string s, Font f, Color color, float x, float y, bool outline)
     {
         if (s.Length == 0) return;
+        using var b = new SolidBrush(color);
+        if (!outline)
+        {
+            // Hinted glyphs on whole pixels: the sharpest text GDI+ gives on a transparent bitmap.
+            g.DrawString(s, f, b, new PointF(MathF.Round(x), MathF.Round(y)), Fmt);
+            return;
+        }
+        // Without a background the letters need a dark edge to stay readable over the game.
         // Winding fill: Bahnschrift builds glyphs like "4" from overlapping strokes.
         using var gp = new GraphicsPath(FillMode.Winding);
         gp.AddString(s, f.FontFamily, (int)f.Style, f.Size, new PointF(x, y), Fmt);
-        if (outline)
-        {
-            using var o = new Pen(Color.FromArgb(210, 0, 0, 0), Math.Max(2f, f.Size / 6f)) { LineJoin = LineJoin.Round };
-            g.DrawPath(o, gp);
-        }
-        else if (glow && color != White)
-        {
-            foreach (var (w, a) in new[] { (f.Size * 0.32f, 28), (f.Size * 0.16f, 50) })
-            {
-                using var halo = new Pen(Color.FromArgb(a, color), w) { LineJoin = LineJoin.Round };
-                g.DrawPath(halo, gp);
-            }
-        }
-        using var b = new SolidBrush(color);
+        using var o = new Pen(Color.FromArgb(210, 0, 0, 0), Math.Max(2f, f.Size / 6f)) { LineJoin = LineJoin.Round };
+        g.DrawPath(o, gp);
         g.FillPath(b, gp);
     }
 
@@ -257,7 +275,7 @@ public static class OverlayPainter
         {
             Big = new Font(Font1, size, FontStyle.Regular, GraphicsUnit.Pixel);
             Unit = new Font(Font1, size * 0.55f, FontStyle.Regular, GraphicsUnit.Pixel);
-            Label = new Font(Font1, size * 0.5f, FontStyle.Regular, GraphicsUnit.Pixel);
+            Label = new Font(Font1, size * 0.66f, FontStyle.Regular, GraphicsUnit.Pixel);
             Title = new Font(Font1, size * 0.72f, FontStyle.Regular, GraphicsUnit.Pixel);
             Header = new Font(Font1, size * 0.88f, FontStyle.Regular, GraphicsUnit.Pixel);
         }
@@ -283,26 +301,26 @@ public static class OverlayPainter
         var unitTop = TopFor(f.Unit, baseline);
         if (it.Bracket)
         {
-            Text(g, "(", f.Unit, Muted, x, unitTop, false, outline); x += W(g, "(", f.Unit);
+            Text(g, "(", f.Unit, Muted, x, unitTop, outline); x += W(g, "(", f.Unit);
             var s0 = W(g, it.Values[0].Template, f.Big);
-            Text(g, it.Values[0].Text, f.Big, it.Values[0].Color, x + s0 - W(g, it.Values[0].Text, f.Big), bigTop, true, outline); x += s0;
-            Text(g, "-", f.Unit, Muted, x, unitTop, false, outline); x += W(g, "-", f.Unit);
+            Text(g, it.Values[0].Text, f.Big, it.Values[0].Color, x + s0 - W(g, it.Values[0].Text, f.Big), bigTop, outline); x += s0;
+            Text(g, "-", f.Unit, Muted, x, unitTop, outline); x += W(g, "-", f.Unit);
             var minW = W(g, it.Values[1].Text, f.Big);
-            Text(g, it.Values[1].Text, f.Big, it.Values[1].Color, x, bigTop, true, outline);
+            Text(g, it.Values[1].Text, f.Big, it.Values[1].Color, x, bigTop, outline);
             // The closing bracket hugs the minimum; its slot stays reserved.
-            Text(g, ")", f.Unit, Muted, x + minW + f.Big.Size * 0.04f, unitTop, false, outline);
+            Text(g, ")", f.Unit, Muted, x + minW + f.Big.Size * 0.04f, unitTop, outline);
             return;
         }
         foreach (var v in it.Values)
         {
             var slot = W(g, v.Template, f.Big);
-            Text(g, v.Text, f.Big, v.Color, x + slot - W(g, v.Text, f.Big), bigTop, v.Glow, outline);
+            Text(g, v.Text, f.Big, v.Color, x + slot - W(g, v.Text, f.Big), bigTop, outline);
             x += slot;
             if (v.Unit.Length > 0)
             {
                 x += gap * 0.25f;
                 // ° sits high like a superscript, other units on the baseline.
-                Text(g, v.Unit, f.Unit, v.Unit == "°" ? v.Color : Muted, x, v.Unit == "°" ? bigTop : unitTop, false, outline);
+                Text(g, v.Unit, f.Unit, v.Unit == "°" ? v.Color : Muted, x, v.Unit == "°" ? bigTop : unitTop, outline);
                 x += W(g, v.Unit, f.Unit);
             }
             x += gap;
@@ -320,52 +338,49 @@ public static class OverlayPainter
         if (sections.Count == 0)
         {
             var ff = Fonts.Get(area.Height * 0.5f);
-            Text(g, "GameFans", ff.Label, CpuAccent, area.X + area.Height * 0.4f, TopFor(ff.Label, area.Y + area.Height * 0.62f), false, outline);
+            Text(g, "GameFans", ff.Label, CpuAccent, area.X + area.Height * 0.4f, TopFor(ff.Label, area.Y + area.Height * 0.62f), outline);
         }
         else
         {
-            float Total(Graphics gr, Fonts f)
+            // A section's content: its name and its values, without the side padding.
+            float Content(Fonts f, Section s)
             {
-                var gap = f.Big.Size * 0.22f;
-                float t = 0;
-                for (var i = 0; i < sections.Count; i++)
-                {
-                    if (i > 0) t += f.Big.Size * 1.1f;   // separator
-                    t += W(gr, sections[i].Short, f.Label) + gap;
-                    t += sections[i].Items.Sum(it => ValuesWidth(gr, it, f) + gap * 1.2f) - gap * 1.2f;
-                }
-                return t;
+                var gap = f.Big.Size * 0.3f;
+                return W(g, s.Short, f.Label) + gap + s.Items.Sum(it => ValuesWidth(g, it, f) + gap) - gap;
             }
 
-            var size = area.Height * 0.60f;
+            var size = area.Height * 0.55f;
             float total;
             while (true)
             {
                 var test = Fonts.Get(size);
-                total = Total(g, test);
-                if (total <= area.Width - area.Height * 0.45f || size <= 8) break;
+                total = sections.Sum(s => Content(test, s) + size);
+                if (total <= area.Width || size <= 8) break;
                 size *= 0.94f;
             }
 
             var f = Fonts.Get(size);
-            var gapW = size * 0.22f;
-            var x = area.X + (area.Width - total) / 2;
+            var gapW = size * 0.3f;
+            var spare = (area.Width - total) / sections.Count;
+            var left = area.X;
             var baseline = area.Y + area.Height / 2 + size * 0.35f;
             for (var i = 0; i < sections.Count; i++)
             {
                 var s = sections[i];
-                if (i > 0)
-                {
-                    DrawSeparator(g, x + size * 0.55f, area.Y + area.Height * 0.2f, area.Height * 0.6f);
-                    x += size * 1.1f;
-                }
-                Text(g, s.Short, f.Label, s.Accent, x, TopFor(f.Label, baseline), !outline, outline);
+                var content = Content(f, s);
+                var bandW = content + size + spare;
+                DrawBand(g, c, body, new RectangleF(i == 0 ? 0 : left, 0, bandW + (i == 0 ? left : 0), area.Bottom), s.Accent);
+                // Without a background there are no bands: a solid line keeps the sections apart.
+                if (i > 0 && c.Depth <= 1) DrawSeparator(g, left, area.Y + area.Height * 0.2f, area.Height * 0.6f);
+                var x = left + (bandW - content) / 2;
+                Text(g, s.Short, f.Label, s.Accent, x, TopFor(f.Label, baseline), outline);
                 x += W(g, s.Short, f.Label) + gapW;
                 foreach (var it in s.Items)
                 {
                     DrawValues(g, it, f, x, baseline, outline);
-                    x += ValuesWidth(g, it, f) + gapW * 1.2f;
+                    x += ValuesWidth(g, it, f) + gapW;
                 }
+                left += bandW;
             }
         }
 
@@ -378,15 +393,8 @@ public static class OverlayPainter
 
     private static void DrawSeparator(Graphics g, float x, float y, float h)
     {
-        using var sep = new LinearGradientBrush(new RectangleF(x - 1, y, 2, h), Color.Transparent, Color.Transparent, LinearGradientMode.Vertical)
-        {
-            InterpolationColors = new ColorBlend
-            {
-                Colors = new[] { Color.FromArgb(0, 255, 255, 255), Color.FromArgb(90, 255, 255, 255), Color.FromArgb(0, 255, 255, 255) },
-                Positions = new[] { 0f, 0.5f, 1f },
-            },
-        };
-        g.FillRectangle(sep, x - 0.75f, y, 1.5f, h);
+        using var sep = new SolidBrush(Color.FromArgb(170, 255, 255, 255));
+        g.FillRectangle(sep, MathF.Round(x) - 1, y, 2, h);
     }
 
     // ---------- panel layout ----------
@@ -412,19 +420,26 @@ public static class OverlayPainter
 
         var f = Fonts.Get(size);
         var y = body.Y + rowH * 0.25f;
+        var bandTop = 0f;
         for (var si = 0; si < sections.Count; si++)
         {
             var s = sections[si];
-            if (si > 0)
+            if (si > 0) y += rowH * 0.35f;
+            // The band reaches halfway into the space before the next section.
+            var header = c.ShowNames && s.Short != "FPS" ? rowH * 1.1f : 0;
+            var bandBottom = y + header + s.Items.Count * rowH + rowH * (si < sections.Count - 1 ? 0.175f : c.ShowGraph ? 0.05f : 0.25f);
+            if (si == sections.Count - 1 && !c.ShowGraph) bandBottom = Math.Max(bandBottom, body.Bottom);
+            DrawBand(g, c, body, RectangleF.FromLTRB(0, bandTop, body.Right + 1, bandBottom), s.Accent);
+            bandTop = bandBottom;
+            if (si > 0 && c.Depth <= 1)
             {
-                using var line = new Pen(Color.FromArgb(40, 255, 255, 255), 1);
-                g.DrawLine(line, body.X + padX, y + rowH * 0.17f, body.Right - padX, y + rowH * 0.17f);
-                y += rowH * 0.35f;
+                using var line = new Pen(Color.FromArgb(120, 255, 255, 255), 1);
+                g.DrawLine(line, body.X + padX, y - rowH * 0.17f, body.Right - padX, y - rowH * 0.17f);
             }
             if (c.ShowNames && s.Short != "FPS")
             {
                 var hb = y + rowH * 1.1f / 2 + f.Header.Size * 0.35f;
-                Text(g, s.Title, f.Header, s.Accent, body.X + padX, TopFor(f.Header, hb), !outline, outline);
+                Text(g, s.Title, f.Header, s.Accent, body.X + padX, TopFor(f.Header, hb), outline);
                 y += rowH * 1.1f;
             }
             foreach (var it in s.Items)
@@ -433,8 +448,8 @@ public static class OverlayPainter
                 var isFps = it.Label == "FPS";
                 var label = c.ShowNames || s.Short == "FPS" ? it.Label : $"{s.Short} {it.Label}";
                 // Labels in the section color; FPS slightly brighter.
-                var labelColor = isFps ? s.Accent : Color.FromArgb(225, s.Accent);
-                Text(g, label, isFps ? f.Header : f.Title, labelColor, body.X + padX, TopFor(isFps ? f.Header : f.Title, baseline), isFps && !outline, outline);
+                var labelColor = s.Accent;
+                Text(g, label, isFps ? f.Header : f.Title, labelColor, body.X + padX, TopFor(isFps ? f.Header : f.Title, baseline), outline);
                 var vw = ValuesWidth(g, it, f);
                 DrawValues(g, it, f, body.Right - padX - vw, baseline, outline);
                 y += rowH;
@@ -462,9 +477,9 @@ public static class OverlayPainter
         var plot = r;
         if (showLabel)
         {
-            Text(g, "Frametime", lblFont, Muted, r.X, r.Y, false, outline);
+            Text(g, "Frametime", lblFont, Muted, r.X, r.Y, outline);
             var ms = d.FrameTimeMs is > 0 ? $"{d.FrameTimeMs:0.0} ms" : "— ms";
-            Text(g, ms, lblFont, Amber, r.Right - W(g, ms, lblFont), r.Y, false, outline);
+            Text(g, ms, lblFont, Amber, r.Right - W(g, ms, lblFont), r.Y, outline);
             plot = new RectangleF(r.X, r.Y + lblFont.Size * 1.2f, r.Width, r.Height - lblFont.Size * 1.2f);
         }
 
