@@ -50,7 +50,7 @@ public sealed class SettingsStore
 
         // The built-in BIOS profile must always exist.
         if (!Current.Profiles.Any(p => p.Id == "bios"))
-            Current.Profiles.Insert(0, new Profile { Id = "bios", Name = "BIOS", Color = "#8a94a6", BuiltIn = true });
+            Current.Profiles.Insert(0, new Profile { Id = "bios", Name = AppSettings.BiosName, Color = "#8a94a6", BuiltIn = true });
         if (Current.Overlay.FpsOnly)
         {
             // Old "Solo FPS" switch → the new per-item choices.
@@ -66,8 +66,21 @@ public sealed class SettingsStore
             Current.Overlay.OnlyInGame = false;
             Current.Version = 2;
         }
+        if (Current.Version < 3)
+        {
+            // Every game used to get "gaming" when added: now they follow the profile chosen for all games.
+            foreach (var g in Current.Games.Where(g => g.ProfileId == "gaming")) g.ProfileId = "";
+            // A count different from the initial one was chosen by the user.
+            foreach (var z in Current.Rgb.Zones) z.LedCountSet = z.LedCount != 30;
+            // Who already uses the app doesn't need the guided setup.
+            Current.SetupDone = true;
+            Current.Version = 3;
+        }
+        foreach (var p in Current.Profiles.Where(p => p is { Id: "bios", Name: "BIOS" })) p.Name = AppSettings.BiosName;
         if (!Current.Profiles.Any(p => p.Id == Current.DefaultProfileId))
             Current.DefaultProfileId = "bios";
+        if (!Current.Profiles.Any(p => p.Id == Current.GameProfileId))
+            Current.GameProfileId = Current.Profiles.Any(p => p.Id == "gaming") ? "gaming" : "bios";
         Save();
     }
 

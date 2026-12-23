@@ -1,5 +1,7 @@
 ## Novità
 
+- **App più semplice**: 8 pagine invece di 11, metà delle scritte, e le spiegazioni dietro un "?". Le opzioni che si usano poco sono in Avanzate. Le modifiche valgono subito e si possono annullare. In Ventole scegli Silenziosa, Bilanciata o Aggressiva senza toccare le curve, i giochi si aggiungono tutti insieme, e se ne apri uno non collegato GameFans ti propone di aggiungerlo
+
 - **Via anche la freccia del mouse**: a schermo nero il puntatore bianco non resta più acceso, nemmeno dopo Win+L
 
 - **Lo schermo nero ora è davvero nero**: la protezione OLED restava ferma alla luminosità ridotta anche quando doveva annerire lo schermo

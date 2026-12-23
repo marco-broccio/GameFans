@@ -34,8 +34,7 @@ public sealed partial class MainForm : Form
         _startHidden = startHidden;
         Text = "GameFans";
         Icon = LoadIcon();
-        MinimumSize = new Size(1080, 700);
-        Size = new Size(1360, 860);
+        FitToScale(DeviceDpi, Screen.PrimaryScreen!.WorkingArea, resize: true);
         StartPosition = FormStartPosition.CenterScreen;
         BackColor = Color.FromArgb(10, 12, 20);
         Controls.Add(_web);
@@ -127,6 +126,24 @@ public sealed partial class MainForm : Form
         }
     }
 
+    /// <summary>
+    /// The window size is in physical pixels, the page inside grows with the Windows scale:
+    /// at 150% the window must be 1.5 times bigger to show the same things. Never larger than the screen.
+    /// </summary>
+    private void FitToScale(int dpi, Rectangle area, bool resize)
+    {
+        Size Scaled(int w, int h) => new(Math.Min(w * dpi / 96, area.Width), Math.Min(h * dpi / 96, area.Height));
+        MinimumSize = Scaled(1080, 700);
+        if (resize) Size = Scaled(1360, 860);
+    }
+
+    protected override void OnDpiChanged(DpiChangedEventArgs e)
+    {
+        // Before the base class: it applies the size Windows suggests, which must not be blocked by the old minimum.
+        FitToScale(e.DeviceDpiNew, Screen.FromRectangle(e.SuggestedRectangle).WorkingArea, resize: false);
+        base.OnDpiChanged(e);
+    }
+
     // ---------- stutter fixes ----------
 
     /// <summary>Runs an action suggested by the stutter log. Returns a message for the user.</summary>
@@ -150,11 +167,11 @@ public sealed partial class MainForm : Form
                 var s = _store.Current;
                 var binding = s.Games.FirstOrDefault(g => string.Equals(g.Name, game, StringComparison.OrdinalIgnoreCase))
                               ?? s.Games.FirstOrDefault(g => game != null && g.Exe.StartsWith(game, StringComparison.OrdinalIgnoreCase));
-                var profile = s.Profiles.FirstOrDefault(p => p.Id == binding?.ProfileId);
+                var profile = binding == null ? null : s.ProfileOf(binding);
                 if (profile == null || profile.BuiltIn)
-                    return new { ok = false, message = "Questo gioco usa il profilo BIOS: assegnagli un profilo con curve (es. Gaming) nella pagina Giochi." };
+                    return new { ok = false, message = "Con questo gioco le ventole sono in automatico: scegli un altro profilo (es. Gaming) nella pagina Giochi e App." };
                 if (!profile.Groups.TryGetValue(group, out var rule) || rule.Mode == FanMode.Bios)
-                    return new { ok = false, message = $"Nel profilo {profile.Name} il gruppo {group.ToUpperInvariant()} è lasciato al BIOS: impostalo su Curva nella pagina Profili." };
+                    return new { ok = false, message = $"Nel profilo {profile.Name} le ventole {group.ToUpperInvariant()} sono in automatico: scegli un'altra velocità nella pagina Ventole." };
                 if (rule.Mode == FanMode.Fixed) rule.Fixed = Math.Min(100, rule.Fixed + 10);
                 else foreach (var p in rule.Points) p.P = Math.Min(100, p.P + 10);
                 _store.Save();
@@ -218,7 +235,8 @@ public sealed partial class MainForm : Form
         _rgb.Lite = lite;
         if (lite != _liteSent) { _liteSent = lite; Send("lite", new { on = lite }); }
         // Frame timing is needed by the overlay and, during games, by the stutter log.
-        var wantFps = o.Enabled || (_store.Current.StutterLog && _lastActive?.Reason == "game");
+        // An unlinked game is measured too, just enough to recognise it.
+        var wantFps = o.Enabled || (_store.Current.StutterLog && _lastActive?.Reason == "game") || ProbeForGame();
         if (wantFps && !_fps.Running) _fps.Start();
         if (!wantFps && _fps.Running) _fps.Stop();
 
@@ -226,8 +244,9 @@ public sealed partial class MainForm : Form
         var reading = _fps.Running ? _fps.Read(_lastActive?.GameExe) : null;
         var st = _lastState;
         TrackAutoGame(reading);
+        SuggestTick(reading);
         var data = BuildOverlayData(st, reading);
-        if (_store.Current.StutterLog && _fps.Running)
+        if (_store.Current.StutterLog && _fps.Running && (o.Enabled || _lastActive?.Reason == "game"))
         {
             try { _stutters.Tick(st, reading, _fps, _lastActive?.Game ?? reading?.Process, FpsMonitor.ForegroundPid()); }
             catch (Exception ex) { Log.Write("Analisi scatti: " + ex.Message); }
@@ -492,11 +511,14 @@ public sealed partial class MainForm : Form
                     Send("update", _updater.Status);
                     Send("rgb", _rgb.Status);
                     SendScreens();
+                    Send("suggest", _suggested);
                     _engine.Post(SendSettings);
                     break;
 
                 case "saveProfile":
                     var prof = Json.Deserialize<Profile>(P("profile"))!;
+                    // Undoing a deletion puts the profile back where it was.
+                    var at = msg.TryGetProperty("index", out var ix) ? ix.GetInt32() : int.MaxValue;
                     Mutate(s =>
                     {
                         var i = s.Profiles.FindIndex(p => p.Id == prof.Id);
@@ -505,7 +527,7 @@ public sealed partial class MainForm : Form
                             if (s.Profiles[i].BuiltIn) return;
                             s.Profiles[i] = prof;
                         }
-                        else s.Profiles.Add(prof);
+                        else s.Profiles.Insert(Math.Clamp(at, 1, s.Profiles.Count), prof);
                     });
                     break;
 
@@ -514,8 +536,10 @@ public sealed partial class MainForm : Form
                     Mutate(s =>
                     {
                         if (s.Profiles.FirstOrDefault(p => p.Id == delId) is { BuiltIn: false } p) s.Profiles.Remove(p);
+                        if (s.Profiles.Any(p => p.Id == delId)) return;   // built in: still there
                         if (s.DefaultProfileId == delId) s.DefaultProfileId = "bios";
-                        foreach (var g in s.Games.Where(g => g.ProfileId == delId)) g.ProfileId = "bios";
+                        if (s.GameProfileId == delId) s.GameProfileId = s.Profiles.Any(p => p.Id == "gaming") ? "gaming" : "bios";
+                        foreach (var g in s.Games.Where(g => g.ProfileId == delId)) g.ProfileId = "";
                     });
                     break;
 
@@ -527,6 +551,14 @@ public sealed partial class MainForm : Form
                 case "saveGames":
                     var games = Json.Deserialize<List<GameBinding>>(P("games"))!;
                     Mutate(s => s.Games = games.Where(g => !string.IsNullOrWhiteSpace(g.Exe)).ToList());
+                    if (_suggested != null && games.Any(g => Same(g.Exe, _suggested.Exe))) SetSuggestion(null);
+                    break;
+
+                case "ignoreGame":
+                    var ignored = P("exe").GetString();
+                    if (string.IsNullOrWhiteSpace(ignored)) break;
+                    Mutate(s => { if (!s.IgnoredGames.Contains(ignored, StringComparer.OrdinalIgnoreCase)) s.IgnoredGames.Add(ignored); });
+                    if (_suggested != null && Same(_suggested.Exe, ignored)) SetSuggestion(null);
                     break;
 
                 case "setFan":
@@ -555,6 +587,10 @@ public sealed partial class MainForm : Form
                         {
                             switch (prop.Name)
                             {
+                                case "setupDone": s.SetupDone = prop.Value.GetBoolean(); break;
+                                case "gameProfileId":
+                                    if (s.Profiles.Any(p => p.Id == prop.Value.GetString())) s.GameProfileId = prop.Value.GetString()!;
+                                    break;
                                 case "minimizeToTray": s.MinimizeToTray = prop.Value.GetBoolean(); break;
                                 case "autoUpdate": s.AutoUpdate = prop.Value.GetBoolean(); break;
                                 case "notifications": s.Notifications = prop.Value.GetBoolean(); break;
@@ -742,7 +778,7 @@ public sealed partial class MainForm : Form
                     break;
 
                 case "clearStutters":
-                    _stutters.Clear();
+                    _stutters.Clear(msg.TryGetProperty("until", out var until) && until.TryGetDateTime(out var when) ? when.ToLocalTime() : null);
                     Send("reply", true, id);
                     break;
 
@@ -815,7 +851,7 @@ public sealed partial class MainForm : Form
             if (a.Reason == "failsafe")
                 _tray.ShowBalloonTip(5000, "GameFans · Protezione termica", "Temperatura critica: ventole al 100%.", ToolTipIcon.Warning);
             else if (byGame && a.Game != null)
-                _tray.ShowBalloonTip(3000, $"{a.Game} rilevato", $"Profilo attivo: {a.ProfileName}", ToolTipIcon.Info);
+                _tray.ShowBalloonTip(3000, $"{a.Game} rilevato", $"Profilo: {a.ProfileName}", ToolTipIcon.Info);
         });
         Send("toast", a);
     }
@@ -831,6 +867,7 @@ public sealed partial class MainForm : Form
         _tray.Visible = true;
         _tray.ContextMenuStrip = _trayMenu;
         _tray.DoubleClick += (_, _) => ShowWindow();
+        _tray.BalloonTipClicked += (_, _) => ShowWindow();
         _trayMenu.Renderer = new ToolStripProfessionalRenderer(new DarkColors());
         _trayMenu.ForeColor = Color.White;
         RebuildTrayMenu();
@@ -841,7 +878,7 @@ public sealed partial class MainForm : Form
         _trayMenu.Items.Clear();
         _trayMenu.Items.Add("Apri GameFans", null, (_, _) => ShowWindow()).Font = new Font(_trayMenu.Font, FontStyle.Bold);
         _trayMenu.Items.Add(new ToolStripSeparator());
-        var header = new ToolStripMenuItem("Profilo predefinito") { Enabled = false };
+        var header = new ToolStripMenuItem("Quando non giochi") { Enabled = false };
         _trayMenu.Items.Add(header);
         foreach (var p in _store.Current.Profiles.ToList())
         {

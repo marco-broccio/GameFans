@@ -182,7 +182,7 @@ public sealed class FanEngine : IDisposable
 
         if (_activeGame != null)
         {
-            var gp = s.Profiles.FirstOrDefault(p => p.Id == _activeGame.ProfileId);
+            var gp = s.ProfileOf(_activeGame);
             if (gp != null) return (gp, "game");
         }
         var def = s.Profiles.FirstOrDefault(p => p.Id == s.DefaultProfileId) ?? s.Profiles.First(p => p.Id == "bios");

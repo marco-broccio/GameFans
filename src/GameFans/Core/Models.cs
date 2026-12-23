@@ -47,15 +47,20 @@ public sealed class GameBinding
 {
     public string Exe { get; set; } = "";
     public string Name { get; set; } = "";
-    public string ProfileId { get; set; } = "gaming";
+    /// <summary>Profile of this game. Empty = the one chosen for all games (<see cref="AppSettings.GameProfileId"/>).</summary>
+    public string ProfileId { get; set; } = "";
     public bool Enabled { get; set; } = true;
     public string? Path { get; set; }
 }
 
 public sealed class AppSettings
 {
-    /// <summary>Settings schema. 2 = overlay no longer limited to linked games by default (0.8.1).</summary>
-    public int Version { get; set; } = 2;
+    /// <summary>Settings schema. 2 = overlay no longer limited to linked games by default (0.8.1).
+    /// 3 = one profile for all games, guided setup (0.19.0).</summary>
+    public int Version { get; set; } = CurrentVersion;
+    public const int CurrentVersion = 3;
+    /// <summary>The guided setup was completed or skipped.</summary>
+    public bool SetupDone { get; set; }
     public List<Profile> Profiles { get; set; } = new();
     public List<GameBinding> Games { get; set; } = new();
     public Dictionary<string, string> FanLabels { get; set; } = new();
@@ -63,6 +68,11 @@ public sealed class AppSettings
     public List<string> HiddenFans { get; set; } = new();
     /// <summary>Profile used when no game is running. "bios" = leave fans to the BIOS.</summary>
     public string DefaultProfileId { get; set; } = "bios";
+    /// <summary>Profile used by the games that don't have one of their own.</summary>
+    public string GameProfileId { get; set; } = "gaming";
+    /// <summary>Executables the user said not to suggest again.</summary>
+    public List<string> IgnoredGames { get; set; } = new();
+    public const string BiosName = "Automatico (BIOS)";
     public bool StartWithWindows { get; set; }
     public bool MinimizeToTray { get; set; } = true;
     public bool AutoUpdate { get; set; } = true;
@@ -89,10 +99,14 @@ public sealed class AppSettings
     public OledSettings Oled { get; set; } = new();
     public BrightnessSettings Brightness { get; set; } = new();
 
+    /// <summary>The profile a linked game uses: its own, or the one chosen for all games.</summary>
+    public Profile? ProfileOf(GameBinding game) =>
+        Profiles.FirstOrDefault(p => p.Id == game.ProfileId) ?? Profiles.FirstOrDefault(p => p.Id == GameProfileId);
+
     public static AppSettings CreateDefault()
     {
         var s = new AppSettings();
-        s.Profiles.Add(new Profile { Id = "bios", Name = "BIOS", Color = "#8a94a6", BuiltIn = true });
+        s.Profiles.Add(new Profile { Id = "bios", Name = BiosName, Color = "#8a94a6", BuiltIn = true });
         s.Profiles.Add(new Profile
         {
             Id = "gaming", Name = "Gaming", Color = "#ff2e88",
@@ -130,6 +144,8 @@ public sealed class AppSettings
 public sealed class RgbZoneSettings
 {
     public string Id { get; set; } = "";
+    /// <summary>Name given by the user. Empty = a generic one.</summary>
+    public string Name { get; set; } = "";
     /// <summary>off, static, breathing, flash, doubleflash, cycle (controller) · rainbow, wave, gradient, comet, temperature, profile (animated by the app).</summary>
     public string Mode { get; set; } = "static";
     public string Color { get; set; } = "#00E5FF";
@@ -138,6 +154,8 @@ public sealed class RgbZoneSettings
     /// <summary>1 (slow) – 10 (fast).</summary>
     public int Speed { get; set; } = 5;
     public int LedCount { get; set; } = 30;
+    /// <summary>The user confirmed how many LEDs the strip has.</summary>
+    public bool LedCountSet { get; set; }
     public string TempSource { get; set; } = "cpu";
 }
 

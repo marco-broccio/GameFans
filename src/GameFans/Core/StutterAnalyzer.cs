@@ -57,9 +57,10 @@ public sealed class StutterAnalyzer : IDisposable
 
     public List<StutterEvent> Events { get { lock (_gate) return _events.ToList(); } }
 
-    public void Clear()
+    /// <summary>Removes the events up to <paramref name="until"/>: what happened after the user pressed the button stays.</summary>
+    public void Clear(DateTime? until = null)
     {
-        lock (_gate) _events.Clear();
+        lock (_gate) _events.RemoveAll(e => until == null || e.When <= until);
         Save();
     }
 
@@ -247,7 +248,7 @@ public sealed class StutterAnalyzer : IDisposable
             var fixes = hot
                 ? new List<string>
                 {
-                    "Alza le ventole della GPU nel profilo del gioco (pulsante qui sotto) o rendi la curva più aggressiva in Profili.",
+                    "Alza le ventole della GPU nel profilo del gioco (pulsante qui sotto) o scegli una velocità maggiore nella pagina Ventole.",
                     "Migliora il flusso d'aria nel case: ventole frontali in aspirazione e posteriore/superiori in espulsione, filtri puliti.",
                     capTip,
                 }

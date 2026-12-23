@@ -111,7 +111,7 @@ public static class OverlayPainter
             fps.Add(c.ShowFpsMin
                 ? new("FPS", new() { new(N(d.Fps), "888", "", White), new(N(d.FpsMin), "888", "", Amber) }, Bracket: true)
                 : new("FPS", new() { new(N(d.Fps), "888", "", White) }));
-        if (c.ShowFrameTime) fps.Add(new("Frametime", new() { new(N(d.FrameTimeMs, 1), "88.8", "ms", White) }));
+        if (c.ShowFrameTime) fps.Add(new("Fotogramma", new() { new(N(d.FrameTimeMs, 1), "88.8", "ms", White) }));
 
         var list = new List<Section>();
         if (gpu.Count > 0) list.Add(new("GPU", ShortGpu(d.GpuName), GpuAccent, gpu));
@@ -477,7 +477,7 @@ public static class OverlayPainter
         var plot = r;
         if (showLabel)
         {
-            Text(g, "Frametime", lblFont, Muted, r.X, r.Y, outline);
+            Text(g, "Fotogramma", lblFont, Muted, r.X, r.Y, outline);
             var ms = d.FrameTimeMs is > 0 ? $"{d.FrameTimeMs:0.0} ms" : "— ms";
             Text(g, ms, lblFont, Amber, r.Right - W(g, ms, lblFont), r.Y, outline);
             plot = new RectangleF(r.X, r.Y + lblFont.Size * 1.2f, r.Width, r.Height - lblFont.Size * 1.2f);

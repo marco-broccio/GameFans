@@ -6,19 +6,20 @@
 
 ## Come funziona
 
-- **Sul desktop** le ventole seguono le curve del **BIOS** (oppure un profilo a scelta).
-- **All'avvio di un gioco** GameFans lo rileva e applica il profilo collegato. Quando chiudi il gioco, dopo un breve ritardo, torna al profilo desktop.
+- **Quando non giochi** le ventole seguono le curve del **BIOS** (oppure un profilo a scelta).
+- **All'avvio di un gioco** GameFans lo rileva e applica il profilo collegato. Quando chiudi il gioco, dopo un breve ritardo, torna al profilo di quando non giochi.
 - Se GameFans si chiude o va in crash, le ventole **tornano sotto il controllo del BIOS**.
 - **Protezione termica**: oltre le soglie critiche di CPU o GPU, tutte le ventole vanno al 100%.
 
 ## Funzionalità
 
-- Dashboard animata: temperature, carico e potenza di CPU e GPU, grafico storico, ventole che girano alla velocità reale
-- Editor delle curve: trascini i punti, doppio clic per aggiungerne, clic destro per toglierli, con l'anteprima del punto di lavoro attuale
-- Regole per gruppo (CPU / Case / GPU) e personalizzazione per singola ventola, con qualsiasi sensore come sorgente
-- Giochi importabili da Steam, dai processi aperti o scegliendo il file .exe, con priorità tra più giochi
-- Pulsante "Identifica" per scoprire quale header comanda quale ventola
-- **Ottimizzazione**: una scansione trova quello che toglie FPS o aggiunge ritardo (frequenza del monitor, accelerazione del mouse, impostazioni di Windows, RAM senza XMP/EXPO, giochi su hard disk, programmi in background); le correzioni automatiche si possono annullare. Misura anche la **latenza DPC** e indica quale driver causa microscatti e audio che gracchia
+- Home con lo stato del PC in una schermata: temperature, carico e potenza di CPU e GPU, velocità delle ventole, consumi e costo
+- Velocità delle ventole in un clic (Automatico, Silenziosa, Bilanciata, Aggressiva) per CPU, case e GPU; ogni modifica vale subito e si può annullare
+- Curve su misura: trascini i punti, doppio clic per aggiungerne, clic destro per toglierli, con l'anteprima del punto di lavoro attuale
+- In Avanzate, regole per singola ventola e qualsiasi temperatura da seguire
+- Giochi aggiunti in un colpo solo da Steam e dai programmi aperti, o scegliendo il file .exe; se ne apri uno non collegato, GameFans propone di aggiungerlo
+- Pulsante "Prova" per scoprire quale ventola è quale
+- **Controllo PC**: una scansione trova quello che toglie FPS o aggiunge ritardo (frequenza del monitor, accelerazione del mouse, impostazioni di Windows, RAM senza XMP/EXPO, giochi su hard disk, programmi in background); le correzioni automatiche si fanno tutte insieme e si possono annullare. Misura anche la **latenza DPC** e indica quale driver causa microscatti e audio che gracchia
 - **Protezione OLED**: quando ti allontani oscura lo schermo, poi lo rende nero e mette il monitor in standby; riconosce mouse, tastiera, controller e volanti, non interviene durante giochi e video, e bloccando il PC con **Win+L** gli schermi diventano subito neri
 - **Luminosità a orario**: i monitor che supportano DDC/CI diventano più tenui la sera, con un passaggio graduale e valori diversi per ogni schermo; con un sensore USB Yocto-Light seguono invece la luce della stanza
 - Icona nell'area di notifica, avvio con Windows senza richiesta UAC, notifiche

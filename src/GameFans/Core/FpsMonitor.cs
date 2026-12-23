@@ -288,6 +288,9 @@ public sealed class FpsMonitor : IDisposable
                      .FirstOrDefault();
     }
 
+    /// <summary>Desktop, browsers and other programs that draw frames but are never games.</summary>
+    public static bool IsKnownApp(string process) => NotAGame.Contains(process);
+
     private static readonly HashSet<string> NotAGame = new(StringComparer.OrdinalIgnoreCase)
     {
         "", "dwm", "explorer", "msedgewebview2", "msedge", "chrome", "firefox", "opera", "brave", "Discord",
